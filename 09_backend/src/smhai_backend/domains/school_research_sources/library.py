@@ -107,7 +107,10 @@ def add_document(path: Path, filename: str, content: BinaryIO, reviewer_ref: str
     suffix = Path(filename).suffix.lower()
     if not 1 <= len(filename) <= 160 or re.search(r"[/\\\x00-\x1f\x7f]", filename):
         raise error(ErrorCode.VALIDATION_FAILED, detail="invalid document name")
-    if suffix not in {".pdf", ".docx", ".txt", ".md"} or not 0 < content.seek(0, 2) <= MAX_UPLOAD:
+    if (
+        suffix not in {".pdf", ".docx", ".pptx", ".txt", ".md"}
+        or not 0 < content.seek(0, 2) <= MAX_UPLOAD
+    ):
         raise error(ErrorCode.VALIDATION_FAILED, detail="unsupported or oversized document")
     content.seek(0)
     fingerprint = hashlib.file_digest(content, "sha256").hexdigest()

@@ -767,7 +767,9 @@ async def reset(request: Request, actor: CsrfActor):
 
 
 @router.post("/document-preview/{kind}")
-async def preview_document(request: Request, kind: Literal["pdf", "docx"], actor: CsrfActor):
+async def preview_document(
+    request: Request, kind: Literal["pdf", "docx", "pptx"], actor: CsrfActor,
+):
     _history(request, actor)
     request.app.state.container.rate_limiter.check("support", actor.user_id)
     if request.headers.get("content-type") != "application/octet-stream":

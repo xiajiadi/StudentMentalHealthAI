@@ -361,7 +361,7 @@ async function openAttachment(file: File) {
   const request = new AbortController()
   attachmentRequest = request
   const image = agentMode.value && /\.(png|jpe?g|webp)$/i.test(file.name)
-  const kind = agentMode.value ? /\.(docx|pdf)$/i.exec(file.name)?.[1]?.toLowerCase() : undefined
+  const kind = agentMode.value ? /\.(docx|pdf|pptx)$/i.exec(file.name)?.[1]?.toLowerCase() : undefined
   const tableFormat = agentMode.value && ['student', 'teacher'].includes(role.value)
     && /\.(csv|xlsx)$/i.exec(file.name)?.[1].toLowerCase()
   try {
@@ -397,8 +397,8 @@ async function openAttachment(file: File) {
       preview.formulaSuggestions = result.formulaSuggestions
       if (!preview.geometry || !preview.content.includes(preview.geometry)) preview.geometry = result.geometry
       return
-    } else if (kind === 'pdf' || kind === 'docx') {
-      if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('请选择不超过 5 MiB 的 PDF 或 DOCX')
+    } else if (kind === 'pdf' || kind === 'docx' || kind === 'pptx') {
+      if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('请选择不超过 5 MiB 的 PDF、DOCX 或 PPTX')
       attachmentReading.value = 'document'
       const result = await previewWorkspaceDocument(file, kind, request.signal, expectedScope)
       content = result.text
@@ -558,7 +558,7 @@ function selectCatBank(file: File) {
 const attachmentFormats = computed(() => {
   const text = '.txt,.md,.markdown'
   if (!agentMode.value) return text
-  return text + ',.png,.jpg,.jpeg,.webp,.pdf,.docx' + ({
+  return text + ',.png,.jpg,.jpeg,.webp,.pdf,.docx,.pptx' + ({
     school_admin: ',.csv,.xlsx', psychological_specialist: ',.csv,.json', teacher: ',.csv,.xlsx', student: ',.csv,.xlsx',
   }[role.value])
 })

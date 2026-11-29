@@ -158,7 +158,7 @@ export async function uploadWorkspaceCat(file: Blob, signal: AbortSignal, expect
   return (await response.json()).data as { ref: string }
 }
 
-export async function previewWorkspaceDocument(file: Blob, kind: 'pdf' | 'docx', signal: AbortSignal, expectedScope: string) {
+export async function previewWorkspaceDocument(file: Blob, kind: 'pdf' | 'docx' | 'pptx', signal: AbortSignal, expectedScope: string) {
   const response = await realApiProvider.requestWorkspaceConversation(`document-preview/${kind}`, file, signal, { expectedScope })
   return (await response.json()).data as { text: string; characters: number }
 }

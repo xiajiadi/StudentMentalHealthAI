@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { performance } from 'node:perf_hooks'
 import { URL } from 'node:url'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { strFromU8, unzipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { workbook } from '../tests/fixtures/workbook'
 import { readSchoolFeedbackContent } from '../src/services/school-feedback-content'
 
@@ -1681,7 +1681,87 @@ test('a learner extracts a PDF and sends only the selected worksheet excerpt', a
   expect(await history.text()).not.toContain(marker)
 })
 
-test('a specialist confirms a PDF import and checks the real private library from chat', async ({ page }) => {
+function textPresentation(slides: { text: string; hidden?: boolean }[], notes = 'WS_PPTX_NOTES') {
+  const office = 'http://schemas.openxmlformats.org'
+  const p = `${office}/presentationml/2006/main`
+  const a = `${office}/drawingml/2006/main`
+  const r = `${office}/officeDocument/2006/relationships`
+  const packageRoot = `${office}/package/2006`
+  const ppt = 'application/vnd.openxmlformats-officedocument.presentationml'
+  const variants = slides.map((slide, index) => ({ ...slide, number: index + 1 }))
+  const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  const entries: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(
+      `<Types xmlns="${packageRoot}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>`
+      + `<Override PartName="/ppt/presentation.xml" ContentType="${ppt}.presentation.main+xml"/>`
+      + variants.map(({ number }) => `<Override PartName="/ppt/slides/slide${number}.xml" ContentType="${ppt}.slide+xml"/>`).join('')
+      + '</Types>',
+    ),
+    '_rels/.rels': strToU8(`<Relationships xmlns="${packageRoot}/relationships"><Relationship Id="rId1" Type="${r}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`),
+    'ppt/presentation.xml': strToU8(
+      `<p:presentation xmlns:p="${p}" xmlns:r="${r}"><p:sldIdLst>`
+      + variants.map(({ number }) => `<p:sldId id="${256 + number}" r:id="rId${number}"/>`).join('')
+      + '</p:sldIdLst></p:presentation>',
+    ),
+    'ppt/_rels/presentation.xml.rels': strToU8(
+      `<Relationships xmlns="${packageRoot}/relationships">`
+      + variants.map(({ number }) => `<Relationship Id="rId${number}" Type="${r}/slide" Target="slides/slide${number}.xml"/>`).join('')
+      + '</Relationships>',
+    ),
+    'ppt/notesSlides/notesSlide1.xml': strToU8(`<p:notes xmlns:p="${p}" xmlns:a="${a}"><a:t>${escape(notes)}</a:t></p:notes>`),
+  }
+  for (const { number, text, hidden } of variants) {
+    const show = hidden ? ' show="0"' : ''
+    entries[`ppt/slides/slide${number}.xml`] = strToU8(
+      `<p:sld xmlns:p="${p}" xmlns:a="${a}"${show}><p:cSld><p:spTree>`
+      + `<p:sp><p:txBody><a:p><a:r><a:t>${escape(text)}</a:t></a:r></a:p></p:txBody></p:sp>`
+      + '</p:spTree></p:cSld></p:sld>',
+    )
+  }
+  return zipSync(entries)
+}
+
+test('a teacher reads visible PowerPoint text and sends only the selected activity durations', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 390, height: 840 })
+  await signIn(page)
+  await chooseRole(page, 'TEACHER', '/teacher/workspace')
+  const historyUrl = origin + '/api/v1/workspace-agent/conversation'
+  const before = (await (await page.request.get(historyUrl)).json()).data
+  const extraction = page.waitForResponse((response) => response.url().endsWith('/document-preview/pptx'))
+  await page.locator('#workspace-agent-composer input[type="file"]').setInputFiles({
+    name: 'synthetic-agenda.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: Buffer.from(textPresentation([
+      { text: 'WS_PPTX_UNUSED_SLIDE' },
+      { text: 'WS_PPTX_HIDDEN_SLIDE', hidden: true },
+      { text: '小组练习用时 23 分钟，分享总结用时 7 分钟' },
+    ])),
+  })
+  const response = await extraction
+  expect(response.ok()).toBe(true)
+  expect(response.headers()['cache-control']).toBe('no-store')
+  expect((await (await page.request.get(historyUrl)).json()).data).toEqual(before)
+  const preview = page.getByRole('dialog', { name: '文档文字预览' })
+  const editor = preview.getByRole('textbox', { name: '提取的文字' })
+  const excerpt = '小组练习用时 23 分钟，分享总结用时 7 分钟'
+  await expect(editor).toHaveValue(`第 1 张幻灯片\nWS_PPTX_UNUSED_SLIDE\n\n第 3 张幻灯片\n${excerpt}`)
+  await editor.evaluate((field, selected) => {
+    const textarea = field as HTMLTextAreaElement
+    const start = textarea.value.indexOf(selected)
+    textarea.setSelectionRange(start, start + selected.length)
+  }, excerpt)
+  await preview.getByRole('button', { name: '插入到输入框' }).click()
+  await expect(page.locator('#workspace-agent-input')).toHaveValue(excerpt)
+  const prompt = `两项活动合计需要几分钟？请给出计算结果\n\n${excerpt}`
+  const sent = page.waitForRequest((request) => request.url().endsWith('/workspace-agent/conversation/turn'))
+  const events = await ask(page, prompt, '发送任务')
+  expect((await sent).postDataJSON()).toEqual({ text: prompt, synthetic_only: true })
+  expect(events.find((event) => event.type === 'answer')?.text).toMatch(/\b30\b|三十/)
+  expect(JSON.stringify(events)).not.toMatch(/WS_PPTX|synthetic-agenda/)
+})
+
+for (const format of ['pdf', 'pptx'] as const) test(`a specialist confirms a ${format.toUpperCase()} import and checks the real private library from chat`, async ({ page }) => {
   test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
   test.setTimeout(180_000)
   await signIn(page)
@@ -1689,9 +1769,11 @@ test('a specialist confirms a PDF import and checks the real private library fro
   const marker = 'workspaceworksheet' + Date.now().toString(36)
   const title = 'synthetic-' + marker
   const endpoint = origin + '/api/v1/school/research-sources/library/documents'
+  const text = 'Synthetic classroom reference for organizing revision work. ' + marker
   await page.locator('#workspace-agent-composer input[type="file"]').setInputFiles({
-    name: title + '.pdf', mimeType: 'application/pdf',
-    buffer: textPdf('Synthetic classroom reference for organizing revision work. ' + marker),
+    name: title + '.' + format,
+    mimeType: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: format === 'pdf' ? textPdf(text) : Buffer.from(textPresentation([{ text }])),
   })
   const preview = page.getByRole('dialog', { name: '文档文字预览' })
   await expect(preview.getByRole('textbox', { name: '提取的文字' })).toHaveValue(new RegExp(marker))

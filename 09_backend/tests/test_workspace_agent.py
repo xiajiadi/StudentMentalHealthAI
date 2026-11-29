@@ -3,6 +3,8 @@
 import asyncio
 import csv
 import json
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -1352,6 +1354,93 @@ async def test_document_preview_extracts_private_text_without_entering_history(c
     assert malformed.status_code >= 400
     assert (await client.get(url)).json()["data"]["events"] == []
     model.assert_not_awaited()
+
+
+def presentation_fixture(*, external: bool = False) -> bytes:
+    p = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package = "http://schemas.openxmlformats.org/package/2006"
+    source = BytesIO()
+    with ZipFile(source, "w") as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            f'<Types xmlns="{package}/content-types"><Override PartName="/ppt/presentation.xml"'
+            ' ContentType="application/vnd.openxmlformats-officedocument.'
+            'presentationml.presentation.main+xml"/></Types>',
+        )
+        archive.writestr(
+            "ppt/presentation.xml",
+            f'<p:presentation xmlns:p="{p}" xmlns:r="{r}"><p:sldIdLst>'
+            + "".join(f'<p:sldId r:id="rId{number}"/>' for number in (8, 7, 2))
+            + "</p:sldIdLst></p:presentation>",
+        )
+        relations = [
+            f'<Relationship Id="rId{number}" Type="{r}/slide" Target="slides/slide{number}.xml"/>'
+            for number in (2, 7, 8)
+        ]
+        if external:
+            relations[-1] = (
+                f'<Relationship Id="rId8" Type="{r}/slide" TargetMode="External"'
+                ' Target="https://example.invalid/slide.xml"/>'
+            )
+        archive.writestr(
+            "ppt/_rels/presentation.xml.rels",
+            f'<Relationships xmlns="{package}/relationships">'
+            + "".join(relations) + "</Relationships>",
+        )
+        slides = [
+            (8, "Opening practice 23 minutes"),
+            (7, "OMIT HIDDEN SLIDE"),
+            (2, "Wrap-up 7 minutes"),
+        ]
+        for number, text in slides:
+            show = ' show="0"' if number == 7 else ""
+            archive.writestr(
+                f"ppt/slides/slide{number}.xml",
+                f'<p:sld xmlns:p="{p}" xmlns:a="{a}"{show}><p:cSld><p:spTree>'
+                f"<p:sp><p:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"
+                '<p:sp><p:nvSpPr><p:cNvPr hidden="1"/></p:nvSpPr>'
+                "<p:txBody><a:p><a:r><a:t>OMIT HIDDEN SHAPE</a:t></a:r></a:p></p:txBody></p:sp>"
+                "</p:spTree></p:cSld></p:sld>",
+            )
+        archive.writestr("ppt/notesSlides/notesSlide8.xml", "OMIT PRESENTER NOTES")
+    return source.getvalue()
+
+
+async def test_presentation_preview_keeps_slide_order_and_omits_hidden_text(client, model_lane):
+    model, _ = model_lane
+    headers = await login(client)
+    await select(client, headers, "TEACHER")
+    binary = {**headers, "Content-Type": "application/octet-stream"}
+    base = f"{BASE}/conversation"
+    result = await client.post(
+        f"{base}/document-preview/pptx", headers=binary, content=presentation_fixture()
+    )
+    assert result.status_code == 200
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json()["data"]["text"] == (
+        "第 1 张幻灯片\nOpening practice 23 minutes\n\n第 3 张幻灯片\nWrap-up 7 minutes"
+    )
+    assert "OMIT" not in result.text
+    rejected = await client.post(
+        f"{base}/document-preview/pptx", headers=binary, content=presentation_fixture(external=True)
+    )
+    assert rejected.status_code == 422
+    assert (await client.get(base)).json()["data"]["events"] == []
+    model.assert_not_awaited()
+
+
+def test_presentation_library_import_indexes_only_visible_slide_text(tmp_path):
+    path = tmp_path / "school-library.sqlite"
+    upload = tmp_path / "synthetic-lesson.pptx"
+    upload.write_bytes(presentation_fixture())
+    with upload.open("rb") as content:
+        record, created = library.add_document(path, upload.name, content, "specialist-fixture")
+    assert created and record["chunk_count"] == 1
+    with closing(sqlite3.connect(path)) as database:
+        text, = database.execute("SELECT text FROM chunks WHERE ref=?", (record["ref"],)).fetchone()
+    assert "Opening practice" in text and "Wrap-up" in text and "OMIT" not in text
 
 
 async def test_formula_preview_requires_a_session_and_keeps_formula_out_of_history(

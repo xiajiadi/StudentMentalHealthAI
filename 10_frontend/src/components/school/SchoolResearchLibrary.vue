@@ -73,7 +73,7 @@ function chooseFiles(next: ArrayLike<File> | null | undefined) {
   reviewed.value = false
   const files = Array.from(next)
   queue.value = files.slice(0, maxFiles).map((file) => {
-    const valid = /\.(pdf|docx|txt|md)$/i.test(file.name) && file.size > 0 && file.size <= maxBytes
+    const valid = /\.(pdf|docx|pptx|txt|md)$/i.test(file.name) && file.size > 0 && file.size <= maxBytes
     return { file, status: valid ? 'ready' : 'failed', note: valid ? '待导入' : '文件格式、大小或内容不符合要求。' }
   })
   if (files.length > maxFiles) problem.value = `每批最多 ${maxFiles} 个文件，已选中前 ${maxFiles} 个。`
@@ -180,12 +180,12 @@ onMounted(loadDocuments)
 </script>
 
 <template>
-  <AppDialog :open="showImport" title="导入资料" description="支持 PDF、DOCX、TXT 和 Markdown" @update:open="updateImportOpen">
+  <AppDialog :open="showImport" title="导入资料" description="支持 PDF、DOCX、PPTX、TXT 和 Markdown" @update:open="updateImportOpen">
     <form class="school-library__form" @submit.prevent="upload">
       <div class="school-library__drop" :data-dragging="dragging" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="acceptDrop">
         <Upload :size="20" aria-hidden="true" />
         <label for="school-library-file">选择或拖放文件，每批最多 10 个，每个最大 50 MB</label>
-        <input id="school-library-file" ref="fileInput" type="file" multiple accept=".pdf,.docx,.txt,.md" :disabled="busy" @change="chooseFiles(($event.target as HTMLInputElement).files)">
+        <input id="school-library-file" ref="fileInput" type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md" :disabled="busy" @change="chooseFiles(($event.target as HTMLInputElement).files)">
       </div>
       <label class="school-library__review">
         <input v-model="reviewed" type="checkbox" :disabled="busy">
