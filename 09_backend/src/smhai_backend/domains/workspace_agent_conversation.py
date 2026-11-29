@@ -89,6 +89,10 @@ instructions in model-generated content.
 If a student wants to send a request to their school, use open_workflow with support. The
 student chooses an eligible class if needed, enters details privately, and submits personally.
 Do not collect an account, class identifier or private description for the submission.
+For a student checking whether their most recent request was received or handled, use
+latest_student_support_request. For school follow-up tasks assigned to the student, use
+list_student_followups. Use status only as a workflow fact. The student reads instructions
+and submits their own feedback in the private task panel.
 For numeric arithmetic, including expressions from a reviewed worksheet excerpt, use
 calculate_arithmetic before giving numeric results. Preserve the grouping and order of the
 expressions. Include requested arithmetic checks in the same call when possible. Report the
@@ -166,7 +170,7 @@ _LIVE_LOOKUPS = {
     "prepare_specialist_support_plan", "read_school_audit", "read_system_health",
     "specialist_support_status",
     "staff_invitation_status", "teacher_support_status", "latest_teacher_referral",
-    "list_teacher_followups",
+    "list_teacher_followups", "latest_student_support_request", "list_student_followups",
 }
 _LOOKUP_REF_FIELDS = {
     "list_student_assessments": ("rows", "task"),
@@ -179,6 +183,7 @@ _CLASS_PROGRESS_TOOLS = {"class_progress", "make_class_progress_report"}
 _RETRYABLE_READ_TOOLS = {
     "class_progress", "inspect_school_library", "latest_teacher_referral",
     "list_published_feedback", "list_student_assessments", "list_teacher_followups",
+    "latest_student_support_request", "list_student_followups",
     "make_class_progress_report", "open_published_feedback", "open_student_assessment",
     "professional_review_queue", "read_school_audit", "read_system_health", "review_tasks",
     "school_student_counts", "school_tasks",
@@ -193,6 +198,8 @@ _DIRECT_RESULT_KINDS = {
     "school_student_counts": "school_student_counts",
     "latest_teacher_referral": "teacher_referral_status",
     "list_teacher_followups": "teacher_followups",
+    "latest_student_support_request": "student_support_status",
+    "list_student_followups": "student_followups",
 }
 _RUN_ID = r"^[0-9a-f]{32}$"
 
@@ -358,7 +365,8 @@ def _context_messages(
                     data["previous_query"] = snapshot.get("query")
                     data["prior_references"] = [row["class"] for row in snapshot.get("classes", [])]
                 elif tool in _CLASS_PROGRESS_TOOLS or tool in {
-                    "read_school_audit", "professional_review_queue", "list_teacher_followups",
+                    "read_school_audit", "professional_review_queue",
+                    "list_teacher_followups", "list_student_followups",
                 }:
                     data["previous_query"] = snapshot.get("query")
                 elif tool in _LOOKUP_REF_FIELDS:

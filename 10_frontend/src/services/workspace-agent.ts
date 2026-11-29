@@ -81,6 +81,14 @@ export type CatSchedulePreview = {
   proposed: CatSchedule
   status?: 'pending' | 'confirmed' | 'stale'
 }
+type SupportCaseStatus = {
+  case_ref: string
+  category_code: TeacherReferral['category_code']
+  status: CaseStatus
+  created_at: string
+  updated_at: string
+}
+
 export type WorkspaceAgentView =
   | {
       kind: 'student_tasks' | 'class_progress' | 'review_tasks' | 'school_tasks' | 'school_student_counts'
@@ -116,18 +124,10 @@ export type WorkspaceAgentView =
   | { kind: 'cat_inspection'; item_count: number; dimension_count: number; attachment_has_config: boolean }
   | { kind: 'cat_drafts' | 'cat_handoffs'; drafts: CatDraft[] }
   | ({ kind: 'teacher_referral' } & TeacherReferral)
+  | { kind: 'teacher_referral_status'; referral: SupportCaseStatus | null }
+  | { kind: 'student_support_status'; request: SupportCaseStatus | null }
   | {
-    kind: 'teacher_referral_status'
-    referral: {
-      case_ref: string
-      category_code: TeacherReferral['category_code']
-      status: CaseStatus
-      created_at: string
-      updated_at: string
-    } | null
-  }
-  | {
-    kind: 'teacher_followups'
+    kind: 'teacher_followups' | 'student_followups'
     items: { action_ref: string; case_ref: string; status: ActionStatus; due_at: string | null }[]
     total: number
     query: { status: 'open' | 'all' | ActionStatus; offset: number; limit: number; next_offset: number | null }

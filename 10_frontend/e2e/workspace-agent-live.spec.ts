@@ -2456,9 +2456,9 @@ test('a teacher edits a referral draft and follows its real processing status', 
   await expect(latestCard.getByText('同伴相处 · 已受理', { exact: true })).toBeVisible()
 })
 
-test('a student with multiple classes submits a general support request from chat', async ({ page }) => {
+test('a student submits a school support request and follows it from chat', async ({ page }) => {
   test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
-  test.setTimeout(240_000)
+  test.setTimeout(300_000)
   await signIn(page)
   await chooseRole(page, 'ADMIN', '/admin/workspace')
   const base = '/api/v1/school/support'
@@ -2537,15 +2537,74 @@ test('a student with multiple classes submits a general support request from cha
   await page.getByRole('button', { name: '打开学校支持', exact: true }).last().click()
   await page.getByRole('button', { name: new RegExp(receipt.case_ref.slice(-8)) }).click()
   await expect(page.getByText(privateNote, { exact: true })).toBeVisible()
+  const waiting = await ask(page, '我最近交的学校求助收到没有？查一下处理进度', '发送消息')
+  expect(waiting.find((event) => event.view?.kind === 'student_support_status')?.view.request)
+    .toMatchObject({ case_ref: receipt.case_ref, status: 'SUBMITTED' })
 
   await chooseRole(page, 'PSYCHOLOGICAL_SPECIALIST', '/specialist/workspace')
-  const accepted = await post('/cases/' + receipt.case_ref + '/transitions', {
+  const casePath = '/cases/' + receipt.case_ref
+  const accepted = await post(casePath + '/transitions', {
     expected_version: receipt.state_version, target_status: 'TRIAGED',
   })
   expect(accepted.ok()).toBe(true)
-  expect((await accepted.json()).data).toMatchObject({
+  const triaged = (await accepted.json()).data
+  expect(triaged).toMatchObject({
     status: 'TRIAGED', class_ref: selected.class_ref, content: privateNote,
   })
+  const plan = await post(casePath + '/transitions', {
+    expected_version: triaged.state_version, target_status: 'PLANNED', plan: '合成计划，核对活动安排',
+  })
+  expect(plan.ok()).toBe(true)
+  const instruction = '合成学生任务 ' + randomUUID().slice(0, 8) + '，确认活动时间'
+  const assigned = await post(casePath + '/actions', {
+    expected_version: (await plan.json()).data.state_version, target: 'STUDENT',
+    instructions: instruction, due_at: new Date(Date.now() + 86_400_000).toISOString(),
+  })
+  expect(assigned.ok()).toBe(true)
+  const task = (await assigned.json()).data.actions.find((action: { instructions: string }) => action.instructions === instruction)
+  expect(task?.status).toBe('PENDING')
+
+  await chooseRole(page, 'STUDENT', '/student/workspace')
+  const checked = await ask(page, '再查我刚交的求助现在到哪一步，同时列出学校交给我、需要我回复的跟进任务', '发送消息')
+  expect(checked.find((event) => event.view?.kind === 'student_support_status')?.view.request)
+    .toMatchObject({ case_ref: receipt.case_ref, status: 'FOLLOWING' })
+  const list = checked.find((event) => event.view?.kind === 'student_followups')?.view
+  expect(list.query.status).toBe('open')
+  const index = list.items.findIndex((item: { action_ref: string }) => item.action_ref === task.action_ref)
+  expect(index).toBeGreaterThanOrEqual(0)
+  expect(JSON.stringify(checked)).not.toContain(instruction)
+  expect(JSON.stringify(checked)).not.toContain(privateNote)
+  await page.reload()
+  await page.getByRole('button', { name: '查看这条求助及跟进' }).last().click()
+  await expect(page.getByRole('heading', { name: '学习适应 · 跟进中' })).toBeVisible()
+  await expect(page.getByText(privateNote, { exact: true })).toBeVisible()
+  const card = page.getByRole('region', { name: '交给我的跟进任务' }).last()
+  await card.getByRole('button', { name: '查看第 ' + (index + list.query.offset + 1) + ' 项跟进任务' }).click()
+  await expect(page.getByRole('heading', { name: '跟进任务详情' })).toBeVisible()
+  await expect(page.getByText(instruction, { exact: true })).toBeVisible()
+  const feedback = '合成学生反馈，已确认活动时间'
+  const feedbackPath = '/actions/' + task.action_ref + '/feedback'
+  await page.getByRole('textbox', { name: '执行反馈' }).fill(feedback)
+  const submitted = page.waitForResponse((response) => response.url().endsWith(base + feedbackPath))
+  await page.getByRole('button', { name: '提交跟进反馈' }).click()
+  const write = await submitted
+  expect(write.ok()).toBe(true)
+  expect((await write.json()).data).toMatchObject({ status: 'SUBMITTED', feedback })
+  await expect(page.getByText(feedback, { exact: true })).toBeVisible()
+
+  await chooseRole(page, 'PSYCHOLOGICAL_SPECIALIST', '/specialist/workspace')
+  const original = await page.request.get(origin + base + casePath)
+  expect(original.ok()).toBe(true)
+  const item = (await original.json()).data.actions.find((action: { action_ref: string }) => action.action_ref === task.action_ref)
+  expect(item).toMatchObject({ status: 'SUBMITTED', feedback })
+  const confirmed = await post(feedbackPath, { expected_version: item.version, outcome: 'ACCEPTED' })
+  expect(confirmed.ok()).toBe(true)
+  await chooseRole(page, 'STUDENT', '/student/workspace')
+  const rechecked = await ask(page, '学校已经确认了我哪些跟进反馈？', '发送消息')
+  const reviewed = rechecked.find((event) => event.view?.kind === 'student_followups')?.view
+  expect(reviewed.query.status).toBe('ACCEPTED')
+  expect(reviewed.items).toContainEqual(expect.objectContaining({ action_ref: task.action_ref, status: 'ACCEPTED' }))
+  expect(JSON.stringify(rechecked)).not.toContain(feedback)
 })
 
 test('a teacher finds and submits feedback for an assigned task from chat', async ({ page }) => {

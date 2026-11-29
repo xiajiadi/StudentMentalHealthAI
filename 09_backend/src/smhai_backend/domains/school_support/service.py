@@ -273,18 +273,18 @@ class SchoolSupportService:
             SupportActionPageDto, SupportActionDto, result, limit=limit
         )
 
-    async def latest_teacher_referral(self, actor: Actor) -> SupportCaseSummaryDto | None:
-        self._require_school_actor(actor, BackendRole.TEACHER)
+    async def latest_own_submission(self, actor: Actor) -> SupportCaseSummaryDto | None:
+        self._require_school_actor(actor, BackendRole.STUDENT, BackendRole.TEACHER)
         result = await self._port().support_list_cases(
-            actor, offset=0, limit=1, own_referrals_only=True,
+            actor, offset=0, limit=1, own_submissions_only=True,
         )
         page = self._project_page(SupportCasePageDto, SupportCaseSummaryDto, result, limit=1)
         return SupportCaseSummaryDto.model_validate(page["items"][0]) if page["items"] else None
 
-    async def list_teacher_action_summaries(
+    async def list_assigned_action_summaries(
         self, actor: Actor, *, statuses: tuple[SupportActionStatus, ...], offset: int, limit: int,
     ) -> SupportActionSummaryPageDto:
-        self._require_school_actor(actor, BackendRole.TEACHER)
+        self._require_school_actor(actor, BackendRole.STUDENT, BackendRole.TEACHER)
         self._pagination(offset, limit)
         result = await self._port().support_list_actions(
             actor, offset=offset, limit=limit, statuses=statuses, summary_only=True,

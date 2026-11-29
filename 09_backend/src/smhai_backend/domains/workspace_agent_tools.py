@@ -150,7 +150,7 @@ class ReferralDraft(Arguments):
     observation: str = Field(min_length=1, max_length=1500, pattern=r"\S")
 
 
-class TeacherFollowups(DirectResult):
+class SupportFollowups(DirectResult):
     status: Literal["open", "all"] | SupportActionStatus = "open"
     offset: int = Field(default=0, ge=0, le=100_000)
     limit: int = Field(default=20, ge=1, le=20)
@@ -281,6 +281,15 @@ TOOLS = {
         (TEACHER,),
         DirectResult,
     ),
+    "latest_student_support_request": Tool(
+        "核对本人最近提交的求助",
+        "Read the current processing status of the most recent school support request "
+        "submitted by the student. Use when the student asks whether their request was "
+        "received or handled. The card opens their authorized detail privately. "
+        "For a different request, ask which one instead of assuming it is the latest.",
+        (STUDENT,),
+        DirectResult,
+    ),
     "list_teacher_followups": Tool(
         "查询交给我的跟进任务",
         "List follow-up actions assigned to this teacher, including cases they did not submit. "
@@ -290,7 +299,17 @@ TOOLS = {
         "previous query's next_offset and keep its status and page size. A new query starts "
         "at offset 0. Instructions and feedback can only be opened privately in the result.",
         (TEACHER,),
-        TeacherFollowups,
+        SupportFollowups,
+    ),
+    "list_student_followups": Tool(
+        "查询学校交给我的跟进任务",
+        "List follow-up tasks assigned to the student by the school. Filter open for pending "
+        "or returned tasks, use PENDING, RETURNED, SUBMITTED, ACCEPTED or CANCELLED for an "
+        "explicit status, or all. Order by earliest due time. Keep the last query's status "
+        "and limit on pagination, using its next_offset. Private task instructions "
+        "and response are only available in the task panel.",
+        (STUDENT,),
+        SupportFollowups,
     ),
     "review_tasks": Tool(
         "查询专业复核任务",
@@ -753,22 +772,28 @@ async def execute_tool(
         )
     if name == "professional_review_queue" and isinstance(arguments, ReviewQueue):
         return await _review_queue(container.professional_reviews, actor, arguments)
-    if name == "latest_teacher_referral":
+    if name in {"latest_teacher_referral", "latest_student_support_request"}:
         if container.school_support is None:
             raise error(ErrorCode.DEPENDENCY_UNAVAILABLE, detail="school support is unavailable")
-        latest = await container.school_support.latest_teacher_referral(actor)
+        kind, field = (
+            ("teacher_referral_status", "referral") if name == "latest_teacher_referral"
+            else ("student_support_status", "request")
+        )
+        latest = await container.school_support.latest_own_submission(actor)
         if latest is None:
-            return {"kind": "teacher_referral_status", "referral": None}, {"found": False}
+            return {"kind": kind, field: None}, {"found": False}
         return (
             {
-                "kind": "teacher_referral_status",
-                "referral": latest.model_dump(mode="json", include={
+                "kind": kind,
+                field: latest.model_dump(mode="json", include={
                     "case_ref", "category_code", "status", "created_at", "updated_at",
                 }),
             },
             {"found": True, "status": latest.status},
         )
-    if name == "list_teacher_followups" and isinstance(arguments, TeacherFollowups):
+    if name in {"list_teacher_followups", "list_student_followups"} and isinstance(
+        arguments, SupportFollowups,
+    ):
         if container.school_support is None:
             raise error(ErrorCode.DEPENDENCY_UNAVAILABLE, detail="school support is unavailable")
         statuses: tuple[SupportActionStatus, ...]
@@ -778,7 +803,7 @@ async def execute_tool(
             statuses = ()
         else:
             statuses = (arguments.status,)
-        page = await container.school_support.list_teacher_action_summaries(
+        page = await container.school_support.list_assigned_action_summaries(
             actor, statuses=statuses, offset=arguments.offset, limit=arguments.limit,
         )
         next_offset = arguments.offset + len(page.items)
@@ -788,8 +813,9 @@ async def execute_tool(
         }
         summary = {"total": page.total, "query": query}
         items = page.model_dump(mode="json")["items"]
+        kind = "teacher_followups" if name == "list_teacher_followups" else "student_followups"
         return (
-            {"kind": "teacher_followups", "items": items, **summary},
+            {"kind": kind, "items": items, **summary},
             {**summary, "shown_statuses": dict(Counter(item.status for item in page.items))},
         )
     if name in {

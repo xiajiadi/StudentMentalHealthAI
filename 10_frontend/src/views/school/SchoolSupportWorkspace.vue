@@ -373,7 +373,7 @@ onScopeDispose(() => { live = false })
     <AppCard v-else-if="current && !initialActionRef">
       <section class="school-support__panel">
         <h2>{{ supportCategories[current.category] }} · {{ supportCaseStates[current.status] }}</h2>
-        <AppButton v-if="initialCaseRef" variant="secondary" :disabled="locked" @click="openCase(selected)">刷新转介状态</AppButton>
+        <AppButton v-if="initialCaseRef" variant="secondary" :disabled="locked" @click="openCase(selected)">{{ audience === 'student' ? '刷新求助状态' : '刷新转介状态' }}</AppButton>
         <p v-if="current.content" class="school-support__body">{{ current.content }}</p>
         <template v-if="audience === 'specialist'">
           <p v-if="current.plan" class="school-support__body">{{ current.plan }}</p>
@@ -447,7 +447,7 @@ onScopeDispose(() => { live = false })
         <AppButton v-if="initialActionRef" variant="secondary" :disabled="locked" @click="openCase(selected)">刷新跟进状态</AppButton>
         <p v-if="loading" role="status">正在读取跟进任务。</p>
         <p v-else-if="actionItems?.length === 0">
-          {{ initialActionRef ? '这项跟进任务当前不可查看' : initialCaseRef ? '这条转介暂无交给你的跟进任务' : '当前页没有跟进任务' }}
+          {{ initialActionRef ? '这项跟进任务当前不可查看' : initialCaseRef ? '这条请求暂无交给你的跟进任务' : '当前页没有跟进任务' }}
         </p>
         <section v-for="action in actionItems ?? []" :key="action.actionRef" class="school-support__panel">
           <h3>{{ supportActionStates[action.status] }} · {{ action.actionRef.slice(-8) }}</h3>

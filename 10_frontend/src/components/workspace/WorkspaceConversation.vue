@@ -128,7 +128,7 @@ const libraryImport = ref(false)
 const libraryQuery = ref('')
 const schoolLibrary = ref<{ search: (query: string) => Promise<void> }>()
 const referral = ref<{ key: string; draft: TeacherReferral }>()
-const teacherSupportCase = ref<{ key: string; caseRef: string; actionRef?: string }>()
+const supportCase = ref<{ key: string; caseRef: string; actionRef?: string }>()
 const assessmentTask = ref('')
 const assessmentId = ref('')
 const assessmentChecking = ref(false)
@@ -439,7 +439,7 @@ async function selectAssessment(taskRef: string) {
 function openPanel(workflow?: WorkflowPanel | RosterPanel) {
   if (rosterWorkbench.value?.busy) return
   referral.value = undefined
-  teacherSupportCase.value = undefined
+  supportCase.value = undefined
   feedbackRef.value = undefined
   feedbackTaskRef.value = undefined
   prepareSupportPlan.value = false
@@ -484,9 +484,9 @@ function openTeacherReferral(draft: TeacherReferral, key: string) {
   referral.value = { draft, key }
 }
 
-function openTeacherSupportCase(caseRef: string, key: string, actionRef?: string) {
+function openSupportCase(caseRef: string, key: string, actionRef?: string) {
   openPanel('support')
-  teacherSupportCase.value = { caseRef, key, actionRef }
+  supportCase.value = { caseRef, key, actionRef }
 }
 
 async function startAssessment() {
@@ -852,18 +852,26 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
             <template v-if="event.view.referral">
               <strong>{{ supportCategories[event.view.referral.category_code] }} · {{ supportCaseStates[event.view.referral.status] }}</strong>
               <small>提交于 {{ operationsTime.format(new Date(event.view.referral.created_at)) }} · 更新于 {{ operationsTime.format(new Date(event.view.referral.updated_at)) }}</small>
-              <AppButton variant="secondary" @click="openTeacherSupportCase(event.view.referral.case_ref, event.run_id + ':' + event.call_id)">查看这条转介及跟进</AppButton>
+              <AppButton variant="secondary" @click="openSupportCase(event.view.referral.case_ref, event.run_id + ':' + event.call_id)">查看这条转介及跟进</AppButton>
             </template>
             <p v-else>你当前没有可查看的本人提交转介</p>
           </section>
-          <section v-else-if="event.view.kind === 'teacher_followups'" class="agent-thread__sources" aria-label="交给我的跟进任务">
+          <section v-else-if="event.view.kind === 'student_support_status'" class="agent-thread__sources" aria-label="最近提交的求助">
+            <template v-if="event.view.request">
+              <strong>{{ supportCategories[event.view.request.category_code] }} · {{ supportCaseStates[event.view.request.status] }}</strong>
+              <small>提交于 {{ operationsTime.format(new Date(event.view.request.created_at)) }} · 更新于 {{ operationsTime.format(new Date(event.view.request.updated_at)) }}</small>
+              <AppButton variant="secondary" @click="openSupportCase(event.view.request.case_ref, event.run_id + ':' + event.call_id)">查看这条求助及跟进</AppButton>
+            </template>
+            <p v-else>你当前没有可查看的本人提交求助</p>
+          </section>
+          <section v-else-if="event.view.kind === 'teacher_followups' || event.view.kind === 'student_followups'" class="agent-thread__sources" aria-label="交给我的跟进任务">
             <strong>{{ followupLabels[event.view.query.status] }} · {{ event.view.total }} 项</strong>
             <ul v-if="event.view.items.length" class="agent-thread__rows">
               <li v-for="(item, index) in event.view.items" :key="item.action_ref">
                 <span>{{ supportActionStates[item.status] }}</span>
                 <small v-if="item.due_at">截止 {{ operationsTime.format(new Date(item.due_at)) }}</small>
                 <AppButton variant="secondary" :aria-label="'查看第 ' + (event.view.query.offset + index + 1) + ' 项跟进任务'"
-                  @click="openTeacherSupportCase(item.case_ref, event.run_id + ':' + event.call_id + ':' + item.action_ref, item.action_ref)">
+                  @click="openSupportCase(item.case_ref, event.run_id + ':' + event.call_id + ':' + item.action_ref, item.action_ref)">
                   查看跟进任务
                 </AppButton>
               </li>
@@ -1006,7 +1014,7 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
         </form>
         <component :is="panels.library" ref="schoolLibrary" v-model:show-import="libraryImport" :show-results="true" :show-empty="true" :initial-file="libraryFile" />
       </template>
-      <component :is="latestPanel" v-else-if="latestPanel" :key="panel === 'support' ? referral?.key || teacherSupportCase?.key || latestSupportPlanKey || panel : panel" v-bind="panel === 'support' ? { audience, initialReferral: referral?.draft, initialCaseRef: teacherSupportCase?.caseRef, initialActionRef: teacherSupportCase?.actionRef, preparePlan: prepareSupportPlan, openLatestPlan: Boolean(latestSupportPlanKey) } : panel === 'cat' ? { initialBankFile: catFile } : {}" />
+      <component :is="latestPanel" v-else-if="latestPanel" :key="panel === 'support' ? referral?.key || supportCase?.key || latestSupportPlanKey || panel : panel" v-bind="panel === 'support' ? { audience, initialReferral: referral?.draft, initialCaseRef: supportCase?.caseRef, initialActionRef: supportCase?.actionRef, preparePlan: prepareSupportPlan, openLatestPlan: Boolean(latestSupportPlanKey) } : panel === 'cat' ? { initialBankFile: catFile } : {}" />
     </AppCard>
   </section>
   <AppDialog :open="consentOpen" title="合成学校智能体" description="通过安全检查的消息会用于 DeepSeek 推理。请使用虚构内容，名单请作为文件添加" @update:open="(open) => { if (!open) decideConsent(false) }">

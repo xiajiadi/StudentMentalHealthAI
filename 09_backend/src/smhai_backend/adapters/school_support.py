@@ -265,9 +265,15 @@ class SchoolSupportPersistenceAdapter:
         m = self._db_models
         row = await uow.session.scalar(
             self._select(m.SchoolClassStudent.id)
+            .join(
+                m.SchoolClass,
+                (m.SchoolClass.id == m.SchoolClassStudent.class_id)
+                & (m.SchoolClass.school_id == m.SchoolClassStudent.school_id),
+            )
             .where(
                 m.SchoolClassStudent.subject_id == subject_id,
                 m.SchoolClassStudent.class_id == class_id,
+                m.SchoolClass.status == "ACTIVE",
                 m.SchoolClassStudent.status == "ACTIVE",
                 m.SchoolClassStudent.revoked_at.is_(None),
                 m.SchoolClassStudent.valid_from <= now,
@@ -928,7 +934,7 @@ class SchoolSupportPersistenceAdapter:
         offset: int,
         limit: int,
         triaged_only: bool = False,
-        own_referrals_only: bool = False,
+        own_submissions_only: bool = False,
     ) -> dict[str, Any]:
         from sqlalchemy import and_, exists, func, or_, select
 
@@ -937,15 +943,17 @@ class SchoolSupportPersistenceAdapter:
             m = self._db_models
             if triaged_only and actor.role is not BackendRole.PSYCHOLOGICAL_SPECIALIST:
                 raise error(ErrorCode.FORBIDDEN, detail="specialist role required")
-            if own_referrals_only and actor.role is not BackendRole.TEACHER:
-                raise error(ErrorCode.FORBIDDEN, detail="teacher role required")
+            if own_submissions_only and actor.role not in {
+                BackendRole.STUDENT, BackendRole.TEACHER,
+            }:
+                raise error(ErrorCode.FORBIDDEN, detail="student or teacher role required")
             if actor.role is BackendRole.TEACHER:
                 _account_id, role_id = await self._require_actor(uow, actor, "teacher", now)
                 class_ids = await self._teacher_class_ids(uow, role_id, now)
                 if not class_ids:
                     return {"items": [], "total": 0}
                 created_by_teacher = m.SchoolSupportCase.created_by_membership_role_id == role_id
-                if own_referrals_only:
+                if own_submissions_only:
                     visibility = and_(
                         created_by_teacher, m.SchoolSupportCase.source_type == "TEACHER"
                     )
@@ -969,14 +977,23 @@ class SchoolSupportPersistenceAdapter:
                     visibility,
                 )
             elif actor.role is BackendRole.STUDENT:
-                account_id, _role_id = await self._require_actor(uow, actor, "student", now)
-                subject_id, _subject_school_id, _subject_ref = await self._student_subject(
+                account_id, role_id = await self._require_actor(uow, actor, "student", now)
+                subject_id, school_id, _subject_ref = await self._student_subject(
                     uow, actor, now, account_id=account_id,
                 )
-                condition = and_(
-                    m.SchoolSupportCase.school_id == actor.school_id,
-                    m.SchoolSupportCase.subject_id == subject_id,
+                classes = await self._student_class_rows(
+                    uow, school_id=school_id, subject_id=subject_id, now=now,
                 )
+                condition = and_(
+                    m.SchoolSupportCase.school_id == school_id,
+                    m.SchoolSupportCase.subject_id == subject_id,
+                    m.SchoolSupportCase.class_id.in_([row[0] for row in classes]),
+                )
+                if own_submissions_only:
+                    condition = and_(
+                        condition, m.SchoolSupportCase.source_type == "STUDENT",
+                        m.SchoolSupportCase.created_by_membership_role_id == role_id,
+                    )
             else:
                 _account_id, role_id = await self._require_actor(
                     uow, actor, "psychological_specialist", now
@@ -1048,16 +1065,20 @@ class SchoolSupportPersistenceAdapter:
                 )
             elif actor.role is BackendRole.STUDENT:
                 account_id, _role_id = await self._require_actor(uow, actor, "student", now)
-                subject_id, _subject_school_id, _subject_ref = await self._student_subject(
+                subject_id, school_id, _subject_ref = await self._student_subject(
                     uow, actor, now, account_id=account_id,
                 )
                 if not self._student_action_schema_ready():
                     return {"items": [], "total": 0}
+                classes = await self._student_class_rows(
+                    uow, school_id=school_id, subject_id=subject_id, now=now,
+                )
                 condition = and_(
-                    m.SchoolSupportAction.school_id == actor.school_id,
+                    m.SchoolSupportAction.school_id == school_id,
                     m.SchoolSupportAction.subject_id == subject_id,
                     m.SchoolSupportAction.recipient_subject_id == subject_id,
                     m.SchoolSupportCase.subject_id == subject_id,
+                    m.SchoolSupportCase.class_id.in_([row[0] for row in classes]),
                 )
             else:
                 raise error(ErrorCode.FORBIDDEN, detail="access denied")

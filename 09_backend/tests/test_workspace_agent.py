@@ -1903,8 +1903,17 @@ async def test_teacher_referral_draft_is_private_and_does_not_submit(
     )
 
 
-async def test_teacher_latest_referral_is_read_again_without_exposing_case_details(
-    client, app, model_lane, monkeypatch
+@pytest.mark.parametrize(
+    ("role", "source", "tool", "kind", "field"),
+    [
+        ("TEACHER", "TEACHER_REFERRAL", "latest_teacher_referral",
+         "teacher_referral_status", "referral"),
+        ("STUDENT", "STUDENT_REQUEST", "latest_student_support_request",
+         "student_support_status", "request"),
+    ],
+)
+async def test_latest_support_submission_refreshes_without_exposing_case_details(
+    client, app, model_lane, monkeypatch, role, source, tool, kind, field,
 ):
     from smhai_backend.domains.school_support.schemas import SupportCaseSummaryDto
 
@@ -1912,14 +1921,14 @@ async def test_teacher_latest_referral_is_read_again_without_exposing_case_detai
     now = datetime.now(UTC)
     latest = SupportCaseSummaryDto(
         case_ref="SSC_private_fixture",
-        source="TEACHER_REFERRAL",
+        source=source,
         category_code="PEER_RELATION",
         status="SUBMITTED",
         state_version=1,
         created_at=now,
         updated_at=now,
     )
-    support = SimpleNamespace(latest_teacher_referral=AsyncMock(side_effect=[
+    support = SimpleNamespace(latest_own_submission=AsyncMock(side_effect=[
         latest, latest.model_copy(update={"status": "TRIAGED", "state_version": 2}), None,
     ]))
     monkeypatch.setattr(app.state.container, "school_support", support)
@@ -1933,15 +1942,15 @@ async def test_teacher_latest_referral_is_read_again_without_exposing_case_detai
     async def model_step(messages, definitions, _context):
         names = {entry["function"]["name"] for entry in definitions}
         if messages[-1]["role"] != "tool":
-            assert "latest_teacher_referral" in names
-            return assistant_step(tool="latest_teacher_referral")
+            assert names & {"latest_student_support_request", "latest_teacher_referral"} == {tool}
+            return assistant_step(tool=tool)
         projections.append(json.loads(messages[-1]["content"]))
         return assistant_step(text="已查询最新处理状态")
 
     model.side_effect = model_step
     headers = await login(client)
-    await select(client, headers, "TEACHER")
-    turns = ("查我最近提交的转介", "它现在处理到哪了？", "再核对一次")
+    await select(client, headers, role)
+    turns = ("查我最近提交的请求", "它现在处理到哪了？", "再核对一次")
     views = []
     for text in turns:
         response = await client.post(
@@ -1953,16 +1962,23 @@ async def test_teacher_latest_referral_is_read_again_without_exposing_case_detai
         assert events[-1]["status"] == "completed"
         views.append(next(event["view"] for event in events if event["type"] == "tool_result"))
     assert projections == expected
-    assert [view["referral"]["status"] for view in views[:2]] == ["SUBMITTED", "TRIAGED"]
-    assert all(view["referral"]["case_ref"] == latest.case_ref for view in views[:2])
-    assert views[-1] == {"kind": "teacher_referral_status", "referral": None}
+    assert [view[field]["status"] for view in views[:2]] == ["SUBMITTED", "TRIAGED"]
+    assert all(view[field]["case_ref"] == latest.case_ref for view in views[:2])
+    assert views[-1] == {"kind": kind, field: None}
     assert all(
-        call.args[0].school_ref == FIRST for call in support.latest_teacher_referral.await_args_list
+        call.args[0].school_ref == FIRST for call in support.latest_own_submission.await_args_list
     )
 
 
-async def test_teacher_followup_paging_keeps_filter_and_hides_private_fields(
-    client, app, model_lane, monkeypatch,
+@pytest.mark.parametrize(
+    ("role", "tool", "kind"),
+    [
+        ("TEACHER", "list_teacher_followups", "teacher_followups"),
+        ("STUDENT", "list_student_followups", "student_followups"),
+    ],
+)
+async def test_support_followup_paging_keeps_filter_and_hides_private_fields(
+    client, app, model_lane, monkeypatch, role, tool, kind,
 ):
     from smhai_backend.domains.school_support.schemas import SupportActionSummaryPageDto
 
@@ -1974,14 +1990,16 @@ async def test_teacher_followup_paging_keeps_filter_and_hides_private_fields(
         {"action_ref": "SSA_private_two", "case_ref": "SSC_private_case",
          "due_at": due_at, "status": "RETURNED"},
     ]
-    support = SimpleNamespace(list_teacher_action_summaries=AsyncMock(side_effect=[
+    support = SimpleNamespace(list_assigned_action_summaries=AsyncMock(side_effect=[
         SupportActionSummaryPageDto(items=[item], total=2) for item in items
     ]))
     monkeypatch.setattr(app.state.container, "school_support", support)
     initial = {"status": "open", "offset": 0, "limit": 1, "next_offset": 1}
     subsequent = {**initial, "offset": 1, "next_offset": None}
 
-    async def model_step(messages, _definitions, _context):
+    async def model_step(messages, definitions, _context):
+        names = {entry["function"]["name"] for entry in definitions}
+        assert names & {"list_teacher_followups", "list_student_followups"} == {tool}
         if messages[-1]["role"] == "tool":
             result = json.loads(messages[-1]["content"])
             assert result["total"] == 2
@@ -1991,16 +2009,16 @@ async def test_teacher_followup_paging_keeps_filter_and_hides_private_fields(
         if messages[-1]["content"] == "下一页":
             snapshot = next(
                 m["content"] for m in messages
-                if m["content"].startswith("Prior tool result (list_teacher_followups)")
+                if m["content"].startswith(f"Prior tool result ({tool})")
             )
             replay = json.loads(snapshot.split(": ", 1)[1])
             assert replay == {"refresh_required": True, "previous_query": initial}
             query["offset"] = replay["previous_query"]["next_offset"]
-        return assistant_step(tool="list_teacher_followups", arguments=json.dumps(query))
+        return assistant_step(tool=tool, arguments=json.dumps(query))
 
     model.side_effect = model_step
     headers = await login(client)
-    await select(client, headers, "TEACHER")
+    await select(client, headers, role)
     for index, (text, expected) in enumerate(
         [("查每页一项待反馈的跟进", initial), ("下一页", subsequent)],
     ):
@@ -2012,10 +2030,10 @@ async def test_teacher_followup_paging_keeps_filter_and_hides_private_fields(
         events = [json.loads(line) for line in response.text.splitlines()]
         assert events[-1]["status"] == "completed"
         view = next(event["view"] for event in events if event["type"] == "tool_result")
-        assert view["kind"] == "teacher_followups"
+        assert view["kind"] == kind
         assert view["query"] == expected
         assert view["items"][0]["action_ref"] == items[index]["action_ref"]
-    calls = support.list_teacher_action_summaries.await_args_list
+    calls = support.list_assigned_action_summaries.await_args_list
     assert all(call.args[0].school_ref == FIRST for call in calls)
     assert [call.kwargs for call in calls] == [
         {"statuses": ("PENDING", "RETURNED"), "offset": offset, "limit": 1}
