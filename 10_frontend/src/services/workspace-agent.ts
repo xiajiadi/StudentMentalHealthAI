@@ -102,6 +102,13 @@ export type WorkspaceAgentView =
   | { kind: 'education_articles'; topics: string[] }
   | { kind: 'school_library_inventory'; total: number; chunks: number }
   | ({ kind: 'table_statistics' } & WorkspaceTableSummary)
+  | {
+    kind: 'arithmetic'
+    calculations: (
+      | { index: number; expression: string; exact: string; decimal?: string; approximate_decimal?: boolean }
+      | { index: number; error: string }
+    )[]
+  }
   | { kind: 'preview_class'; class_ref: string; token: string }
   | TaskPublicationPreview
   | CatDraft

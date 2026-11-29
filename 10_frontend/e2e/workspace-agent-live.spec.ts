@@ -1643,9 +1643,37 @@ test('a learner crops formulas from a worksheet and sends only the reviewed text
   const sent = page.waitForRequest((request) => request.url().endsWith('/conversation/turn'))
   const events = await ask(page, prompt, '发送消息')
   expect((await sent).postDataJSON()).toEqual({ text: prompt, synthetic_only: true })
-  expect(events.find((event) => event.type === 'answer')?.text).toMatch(/1\.25|5\s*\/\s*4|\\frac\s*\{5\}\s*\{4\}|四分之五/)
-  expect(events.find((event) => event.type === 'answer')?.text).toMatch(/0\.25|1\s*\/\s*4|\\frac\s*\{1\}\s*\{4\}|四分之一/)
+  const calculations = events
+    .filter((event) => event.view?.kind === 'arithmetic')
+    .flatMap((event) => event.view.calculations)
+  expect(calculations).toEqual([
+    expect.objectContaining({ exact: '5/4' }),
+    expect.objectContaining({ exact: '1/4' }),
+  ])
+  const results = page.getByRole('list', { name: '算式计算结果' })
+  await expect(results.getByText('= 5/4', { exact: true }).last()).toBeVisible()
+  await expect(results.getByText('= 1/4', { exact: true }).last()).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391)
+})
+
+test('a learner checks exact arithmetic alongside a division error', async ({ page }) => {
+  test.setTimeout(150_000)
+  await signIn(page)
+  await chooseRole(page, 'STUDENT', '/student/workspace')
+  const events = await ask(
+    page, '用计算工具按顺序核对下面两道算式，给出第一道的准确值并说明第二道的情况。\n(3/4 + 0.125)^2 × 16\n7 ÷ 0', '发送消息',
+  )
+  const calculations = events
+    .filter((event) => event.view?.kind === 'arithmetic')
+    .flatMap((event) => event.view.calculations)
+  expect(calculations).toEqual([
+    expect.objectContaining({ exact: '49/4', decimal: '12.25', approximate_decimal: false }),
+    expect.objectContaining({ error: 'division_by_zero' }),
+  ])
+  await page.reload()
+  const results = page.getByRole('list', { name: '算式计算结果' })
+  await expect(results.getByText('= 49/4', { exact: true }).last()).toBeVisible()
+  await expect(results.getByText('除数为 0，无法计算', { exact: false }).last()).toBeVisible()
 })
 
 test('a learner extracts a PDF and sends only the selected worksheet excerpt', async ({ page }) => {
@@ -1653,10 +1681,11 @@ test('a learner extracts a PDF and sends only the selected worksheet excerpt', a
   await signIn(page)
   await chooseRole(page, 'STUDENT', '/student/workspace')
   const marker = 'WS_PRIVATE_SPAN_DO_NOT_SEND'
+  const excerpt = '(13 + 29) / 8'
   const extraction = page.waitForResponse((response) => response.url().endsWith('/document-preview/pdf'))
   await page.locator('#workspace-agent-composer input[type="file"]').setInputFiles({
     name: 'synthetic-text.pdf', mimeType: 'application/pdf',
-    buffer: textPdf(`Practice worksheet. Solve 13 + 29. Discard this footer ${marker}`),
+    buffer: textPdf(`Practice worksheet. Solve ${excerpt}. Discard this footer ${marker}`),
   })
   const previewResponse = await extraction
   expect(previewResponse.ok()).toBe(true)
@@ -1664,7 +1693,6 @@ test('a learner extracts a PDF and sends only the selected worksheet excerpt', a
   const preview = page.getByRole('dialog', { name: '文档文字预览' })
   const editor = preview.getByRole('textbox', { name: '提取的文字' })
   await expect(editor).toHaveValue(new RegExp(marker))
-  const excerpt = '13 + 29'
   await editor.evaluate((field, selected) => {
     const input = field as HTMLTextAreaElement
     const start = input.value.indexOf(selected)
@@ -1673,10 +1701,14 @@ test('a learner extracts a PDF and sends only the selected worksheet excerpt', a
   await preview.getByRole('button', { name: '插入到输入框' }).click()
   await expect(page.locator('#workspace-agent-input')).toHaveValue(excerpt)
   const sent = page.waitForRequest((request) => request.url().endsWith('/workspace-agent/conversation/turn'))
-  const events = await ask(page, '请计算这个算式并给出结果\n\n' + excerpt, '发送消息')
+  const prompt = '请用计算工具核对这道算式，并给出最简分数\n\n' + excerpt
+  const events = await ask(page, prompt, '发送消息')
   const turn = await sent
-  expect(turn.postDataJSON()).toEqual({ text: '请计算这个算式并给出结果\n\n' + excerpt, synthetic_only: true })
-  expect(events.find((event) => event.type === 'answer')?.text).toMatch(/\b42\b|四十二/)
+  expect(turn.postDataJSON()).toEqual({ text: prompt, synthetic_only: true })
+  expect(events.find((event) => event.view?.kind === 'arithmetic')?.view.calculations).toEqual([
+    expect.objectContaining({ exact: '21/4' }),
+  ])
+  await expect(page.getByRole('list', { name: '算式计算结果' }).getByText('= 21/4', { exact: true }).last()).toBeVisible()
   const history = await page.request.get(origin + '/api/v1/workspace-agent/conversation')
   expect(await history.text()).not.toContain(marker)
 })

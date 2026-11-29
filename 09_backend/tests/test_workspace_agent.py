@@ -487,6 +487,42 @@ def assistant_step(*, tool=None, arguments="{}", text=None):
     }
 
 
+async def test_arithmetic_cards_report_exact_values_and_input_errors(client, model_lane):
+    model, _ = model_lane
+    headers = await login(client)
+    await select(client, headers, "STUDENT")
+    url = f"{BASE}/conversation"
+    expression = r"\frac{3}{4}+\frac{1}{2}"
+    model.side_effect = [
+        assistant_step(
+            tool="calculate_arithmetic",
+            arguments=json.dumps({"expressions": [expression, "1/0"]}),
+        ),
+        assistant_step(text="第一道等于四分之五，第二道无法计算"),
+    ]
+    response = await client.post(
+        f"{url}/turn", headers=headers,
+        json={"text": f"求算式 {expression} 和 1/0 的结果", "synthetic_only": True},
+    )
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert events[-1]["status"] == "completed"
+    expected = [
+        {"index": 1, "expression": expression, "exact": "5/4",
+         "decimal": "1.25", "approximate_decimal": False},
+        {"index": 2, "error": "division_by_zero"},
+    ]
+    assert [event["view"] for event in events if event["type"] == "tool_result"] == [
+        {"kind": "arithmetic", "calculations": expected},
+    ]
+    assert json.loads(model.await_args.args[0][-1]["content"]) == {"calculations": expected}
+    history = await client.get(url, headers=headers)
+    assert any(
+        event.get("view") == {"kind": "arithmetic", "calculations": expected}
+        for event in history.json()["data"]["events"]
+    )
+
+
 async def test_model_selects_role_scoped_tools_and_uses_results(client, tools, model_lane):
     model, _ = model_lane
     url = f"{BASE}/conversation"

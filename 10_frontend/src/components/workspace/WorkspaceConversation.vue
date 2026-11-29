@@ -66,6 +66,15 @@ const statuses: Record<string, string> = {
   abandoned: '已结束', invalid: '已失效', PUBLISHED: '已发布', CLOSED: '已关闭', REVOKED: '已撤回',
 }
 const progressLabels = { screening: '正在检查输入', model: '正在处理任务', checking_response: '正在核对回复' }
+const arithmeticErrors: Record<string, string> = {
+  unsupported_expression: '请检查算式，乘法需要写出乘号',
+  division_by_zero: '除数为 0，无法计算',
+  calculation_limit: '算式超出计算范围',
+  non_integer_exponent: '乘方目前只支持整数指数',
+  undefined_power: '0 的 0 次方未定义',
+  invalid_root: '负数在实数范围内没有平方根',
+  inexact_root: '目前只支持可写成分数的平方根',
+}
 const finishLabels = {
   failed: '处理遇到故障，你可以重试',
   interrupted: '本次运行已中断，可继续发送需求',
@@ -707,6 +716,16 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
             </div>
             <AppButton variant="secondary" @click="downloadTable(event.view)">下载统计 CSV</AppButton>
           </template>
+          <ul v-else-if="event.view.kind === 'arithmetic'" class="agent-thread__rows agent-thread__arithmetic" aria-label="算式计算结果">
+            <li v-for="calculation in event.view.calculations" :key="calculation.index">
+              <span v-if="'error' in calculation">第 {{ calculation.index }} 道 · {{ arithmeticErrors[calculation.error] || '无法计算这道算式' }}</span>
+              <template v-else>
+                <code>{{ calculation.expression }}</code>
+                <strong>= {{ calculation.exact }}</strong>
+                <small v-if="calculation.decimal">小数 {{ calculation.approximate_decimal ? '≈' : '=' }} {{ calculation.decimal }}</small>
+              </template>
+            </li>
+          </ul>
           <template v-else-if="'rows' in event.view">
             <strong>{{ headings[event.view.kind] }} · {{ event.view.total }}{{ event.view.kind === 'school_student_counts' ? ' 名学生' : ' 项' }}</strong>
             <template v-if="event.view.kind === 'school_student_counts'">
@@ -1002,6 +1021,7 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
 .agent-thread__rows { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }
 .agent-thread__rows li { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--color-border); padding-top: 7px; }
 .agent-thread__rows li small { color: var(--color-text-secondary); }
+.agent-thread__arithmetic li > * { min-width: 0; overflow-wrap: anywhere; }
 .agent-thread__sources { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .agent-thread__sources summary { font-weight: 600; cursor: pointer; }
 .agent-thread__sources p { margin: 7px 0; }

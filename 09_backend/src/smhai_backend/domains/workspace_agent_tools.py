@@ -7,7 +7,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from unicodedata import normalize
 
 from fastapi import Request
@@ -36,6 +36,7 @@ from .workspace_agent import (
     _ensure_demo_admin,
     _snapshot,
 )
+from .workspace_agent_arithmetic import MAX_EXPRESSION_LENGTH, MAX_EXPRESSIONS, calculate
 from .workspace_agent_documents import DOCUMENT_FILENAME, DOCUMENT_LIMIT, DOCUMENT_REF
 from .workspace_agent_education import EducationTopic, student_education_articles
 from .workspace_agent_history import workspace_owner
@@ -51,6 +52,12 @@ ADMIN = BackendRole.ADMIN
 
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class Arithmetic(Arguments):
+    expressions: list[Annotated[str, Field(min_length=1, max_length=MAX_EXPRESSION_LENGTH)]] = (
+        Field(min_length=1, max_length=MAX_EXPRESSIONS)
+    )
 
 
 class DirectResult(Arguments):
@@ -166,6 +173,15 @@ class Tool:
 
 _ALL = (STUDENT, TEACHER, SPECIALIST, ADMIN)
 TOOLS = {
+    "calculate_arithmetic": Tool(
+        "计算算式",
+        "Evaluate numeric arithmetic using exact fractions. Send expressions in order and "
+        "batch up to eight. Supports +, -, *, /, ^, percentages, parentheses, LaTeX fractions "
+        "and exact square roots. Use explicit multiplication. Send only numeric expressions "
+        "with their grouping intact, without equations, variables or code.",
+        _ALL,
+        Arithmetic,
+    ),
     "inspect_attached_table": Tool(
         "读取表格统计摘要",
         "Read the numeric summary calculated in the browser. Explain its column numbers, counts, "
@@ -642,6 +658,12 @@ async def execute_tool(
 ):
     """Return (browser component, model data). Only explicitly projected fields leave."""
     container = request.app.state.container
+    if name == "calculate_arithmetic" and isinstance(arguments, Arithmetic):
+        calculations = [
+            {"index": index, **calculate(expression)}
+            for index, expression in enumerate(arguments.expressions, 1)
+        ]
+        return {"kind": "arithmetic", "calculations": calculations}, {"calculations": calculations}
     if name == "inspect_attached_table" and table_summary is not None:
         data = table_summary.model_dump(mode="json")
         return {"kind": "table_statistics", **data}, data
