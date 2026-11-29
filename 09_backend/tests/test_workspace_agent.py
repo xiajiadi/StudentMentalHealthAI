@@ -598,6 +598,44 @@ async def test_a_single_verified_result_can_finish_without_generated_text(
     safety.check_output.assert_not_awaited()
 
 
+@pytest.mark.parametrize("authorized", [True, False])
+async def test_opening_a_private_workbench_only_finishes_after_authorization(
+    client, model_lane, authorized,
+):
+    model, safety = model_lane
+    workflow = "support" if authorized else "system"
+    model.side_effect = [
+        assistant_step(
+            tool="open_workflow",
+            arguments=json.dumps({"workflow": workflow, "finish_with_result": True}),
+        ),
+        assistant_step(text="你的身份无法打开这个工作台"),
+    ]
+    headers = await login(client)
+    await select(client, headers, "STUDENT")
+    response = await client.post(
+        f"{BASE}/conversation/turn", headers=headers,
+        json={"text": "请在这里打开指定工作台", "synthetic_only": True},
+    )
+    events = [json.loads(line) for line in response.text.splitlines()]
+    results = [event["view"] for event in events if event["type"] == "tool_result"]
+    safety.check_input.assert_awaited_once()
+    if authorized:
+        assert results == [{"kind": "workflow", "workflow": "support"}]
+        assert events[-1]["status"] == "completed"
+        assert not any(event["type"] == "answer" for event in events)
+        model.assert_awaited_once()
+        safety.check_output.assert_not_awaited()
+    else:
+        assert results == []
+        assert any(
+            event["type"] == "tool_failed" and event["code"] == "forbidden"
+            for event in events
+        )
+        assert model.await_count == 2
+        safety.check_output.assert_awaited_once()
+
+
 @pytest.mark.parametrize("outage", [False, True])
 async def test_workspace_retries_a_read_and_reports_an_unresolved_dependency(
     client, tools, model_lane, outage,
@@ -696,6 +734,29 @@ async def test_direct_result_flag_cannot_end_a_group_of_tool_calls(client, model
         "class_progress", "education_articles",
     ]
     assert events[-2]["type"] == "answer"
+    assert events[-1]["status"] == "completed"
+    assert model.await_count == 2
+    safety.check_output.assert_awaited_once()
+
+
+async def test_private_workbench_can_be_combined_with_another_requested_result(client, model_lane):
+    model, safety = model_lane
+    panel = assistant_step(
+        tool="open_workflow", arguments='{"workflow":"support","finish_with_result":true}',
+    )
+    education = assistant_step(tool="read_education_articles", arguments='{"topics":["stress"]}')
+    panel["message"]["tool_calls"] += education["message"]["tool_calls"]
+    model.side_effect = [panel, assistant_step(text="学校支持表单和公开科普资料已准备")]
+    headers = await login(client)
+    await select(client, headers, "STUDENT")
+    response = await client.post(
+        f"{BASE}/conversation/turn", headers=headers,
+        json={"text": "打开学校支持表单，再查一份学习压力科普", "synthetic_only": True},
+    )
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert [event["view"]["kind"] for event in events if event["type"] == "tool_result"] == [
+        "workflow", "education_articles",
+    ]
     assert events[-1]["status"] == "completed"
     assert model.await_count == 2
     safety.check_output.assert_awaited_once()

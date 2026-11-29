@@ -156,7 +156,7 @@ class SupportFollowups(DirectResult):
     limit: int = Field(default=20, ge=1, le=20)
 
 
-class Panel(Arguments):
+class Panel(DirectResult):
     workflow: Literal[
         "review", "cat", "resources", "library", "support", "knowledge", "feedback",
         "publish", "system",
@@ -471,6 +471,9 @@ TOOLS = {
         "Show an authorized embedded workflow: review and cat are for specialists, "
         "resources and library for specialists, support for students, teachers and specialists, "
         "knowledge and feedback for students, publish and system for school administrators. "
+        "Set finish_with_result=true for a request solely to open the requested panel. "
+        "The card provides the button; no extra message is needed. Leave it false for a "
+        "request that also needs an explanation, lookup, deliverable, or another operation. "
         "Content in the panel is private and does not go to the model.",
         _ALL,
         Panel,

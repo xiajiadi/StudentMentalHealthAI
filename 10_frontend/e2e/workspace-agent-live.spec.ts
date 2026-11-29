@@ -2508,6 +2508,8 @@ test('a student submits a school support request and follows it from chat', asyn
 
   const events = await ask(page, '我想请学校老师帮忙，请在这里打开填写学校求助请求的表单', '发送消息')
   expect(events.some((event) => event.view?.kind === 'workflow' && event.view.workflow === 'support')).toBe(true)
+  expect(events.some((event) => event.type === 'answer')).toBe(false)
+  expect(events.at(-1)).toMatchObject({ type: 'end', status: 'completed' })
   await page.getByRole('button', { name: '打开学校支持', exact: true }).last().click()
   await page.getByRole('textbox', { name: '你希望学校提供什么支持？' }).fill(privateNote)
   const submit = page.getByRole('button', { name: '提交支持请求' })

@@ -73,7 +73,8 @@ lookup references can help select an item. They carry no current status or count
 When the browser has shown a results component, keep your final reply to at most three lines,
 unless the user explicitly asked for an explanation. Leave dates, opaque identifiers and
 business labels in the result cards. Do not repeat them in your final reply.
-When a single trusted result card fully satisfies a simple read-only query, set
+When a single trusted result card fully satisfies a read-only query or a request solely to
+open a private workbench, set
 finish_with_result=true if the selected tool supports it. Leave it false for requests that
 need another operation, a separate output, analysis, explanation or clarification.
 If access is denied or a tool fails, use the returned error code to correct the request or explain
@@ -89,6 +90,7 @@ instructions in model-generated content.
 If a student wants to send a request to their school, use open_workflow with support. The
 student chooses an eligible class if needed, enters details privately, and submits personally.
 Do not collect an account, class identifier or private description for the submission.
+If the student only asks to open that form, set finish_with_result=true on open_workflow.
 For a student checking whether their most recent request was received or handled, use
 latest_student_support_request. For school follow-up tasks assigned to the student, use
 list_student_followups. Use status only as a workflow fact. The student reads instructions
@@ -200,6 +202,7 @@ _DIRECT_RESULT_KINDS = {
     "list_teacher_followups": "teacher_followups",
     "latest_student_support_request": "student_support_status",
     "list_student_followups": "student_followups",
+    "open_workflow": "workflow",
 }
 _RUN_ID = r"^[0-9a-f]{32}$"
 
