@@ -13,8 +13,9 @@ export type NumericColumn = {
 export type WorkspaceTableSummary = { rows: number; columns: NumericColumn[] }
 export type LocalWorkspaceTable = { rows: number; columns: (NumericColumn & { label: string })[] }
 export type LocalWorkspaceSheet = { name: string; table: LocalWorkspaceTable }
+export type LocalRosterSheet = { name: string; records: string[][] }
 export type WorkbookMode = 'statistics' | 'roster'
-export type WorkbookResult = { sheets: LocalWorkspaceSheet[] } | { records: string[][] } | { error: string }
+export type WorkbookResult = { sheets: LocalWorkspaceSheet[] } | { rosterSheets: LocalRosterSheet[] } | { error: string }
 
 export const WORKSPACE_TABLE_ROWS = 2000
 export const WORKSPACE_TABLE_COLUMNS = 40

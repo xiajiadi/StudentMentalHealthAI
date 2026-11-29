@@ -601,7 +601,7 @@ export interface FrontendApi {
   submitReview(reportId: string, input: ReviewSubmission): Promise<ApiEnvelope<ReviewCase>>
   listSchoolClasses?(params?: { signal?: AbortSignal }): Promise<ApiEnvelope<SchoolClass[]>>
   listSchoolMembers?(role: SchoolMemberRole): Promise<ApiEnvelope<SchoolMember[]>>
-  getSchoolAdminDirectory?(): Promise<ApiEnvelope<SchoolDirectory>>
+  getSchoolAdminDirectory?(expectedScope?: string): Promise<ApiEnvelope<SchoolDirectory>>
   listSchoolOperationsAudit?(params: {
     offset: number
     limit: number
@@ -639,12 +639,12 @@ export interface FrontendApi {
   listTeacherSchoolTaskProgress?(): Promise<ApiEnvelope<TeacherTaskProgress[]>>
   listSchoolTaskEnrollments?(taskRef: string): Promise<ApiEnvelope<SchoolTaskEnrollment[]>>
   revokeSchoolTaskEnrollment?(taskRef: string, enrollmentRef: string): Promise<ApiEnvelope<SchoolTaskEnrollment>>
-  previewLifecycleRoster?(rows: LifecycleRosterRow[]): Promise<ApiEnvelope<LifecycleRosterPreview>>
-  importLifecycleRoster?(rows: LifecycleRosterRow[], idempotencyKey: string): Promise<ApiEnvelope<LifecycleRosterImport>>
-  importLifecycleStaff?(rows: LifecycleStaffRosterRow[]): Promise<ApiEnvelope<LifecycleStaffRosterImport>>
-  getLifecycleRosterImport?(runRef: string): Promise<ApiEnvelope<LifecycleRosterImport>>
-  getLifecycleAccountSummary?(): Promise<ApiEnvelope<LifecycleAccountSummary>>
-  issueLifecycleCredentials?(userIds: string[]): Promise<ApiEnvelope<{ credentials: LifecycleCredential[] }>>
+  previewLifecycleRoster?(rows: LifecycleRosterRow[], expectedScope?: string): Promise<ApiEnvelope<LifecycleRosterPreview>>
+  importLifecycleRoster?(rows: LifecycleRosterRow[], idempotencyKey: string, expectedScope?: string): Promise<ApiEnvelope<LifecycleRosterImport>>
+  importLifecycleStaff?(rows: LifecycleStaffRosterRow[], expectedScope?: string): Promise<ApiEnvelope<LifecycleStaffRosterImport>>
+  getLifecycleRosterImport?(runRef: string, expectedScope?: string): Promise<ApiEnvelope<LifecycleRosterImport>>
+  getLifecycleAccountSummary?(expectedScope?: string): Promise<ApiEnvelope<LifecycleAccountSummary>>
+  issueLifecycleCredentials?(userIds: string[], expectedScope?: string): Promise<ApiEnvelope<{ credentials: LifecycleCredential[] }>>
   inviteSchoolStaff?(input: LifecycleInvitationInput): Promise<ApiEnvelope<LifecycleInvitationResult>>
   listStaffInvitations?(input?: { limit: number; offset: number; search: string }): Promise<ApiEnvelope<LifecycleStaffInvitation[]>>
   updateStaffInvitationName?(invitationRef: string, displayName: string): Promise<ApiEnvelope<{ invitation_ref: string; display_name: string }>>

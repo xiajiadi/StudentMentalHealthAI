@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { readSchoolRosterRecords, rosterTemplateMarker, STAFF_ROSTER_COLUMNS, STAFF_ROSTER_MARKER } from '@/services/school-roster-file'
-import { ROSTER_WORKBOOK_BYTES, SCHOOL_ROSTER_ROWS } from '@/services/workspace-table'
+import {
+  collectRosterRows, readRosterWorksheets, readSchoolRosterCsv, rosterRowLabel,
+  STAFF_ROSTER_COLUMNS, STAFF_ROSTER_MARKER, STUDENT_ROSTER_COLUMNS, STUDENT_ROSTER_MARKER,
+  type RosterAttachment, type RosterInputRow, type RosterKind, type RosterWorksheet,
+} from '@/services/school-roster-file'
+import { ROSTER_WORKBOOK_BYTES, type LocalRosterSheet } from '@/services/workspace-table'
 import AppDialog from '@/components/app/AppDialog.vue'
 import AppSelect from '@/components/app/AppSelect.vue'
 import AppSelectOption from '@/components/app/AppSelectOption.vue'
+import RosterWorksheetPicker from '@/components/school/RosterWorksheetPicker.vue'
 /* global AbortController, KeyboardEvent, HTMLButtonElement, URL, Blob, File, TextEncoder, btoa */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   DialogClose,
@@ -24,7 +29,12 @@ import type {
 } from '@/api/client'
 
 type Section = 'overview' | 'roster' | 'staff' | 'recovery' | 'credentials' | 'status' | 'directory'
-const props = defineProps<{ embeddedSection?: 'roster' | 'staff'; initialRosterFile?: File }>()
+const props = defineProps<{
+  embeddedSection?: 'roster' | 'staff'
+  initialRosterAttachment?: RosterAttachment
+  expectedScope?: string
+}>()
+const scopeArgs = (): [string?] => props.expectedScope ? [props.expectedScope] : []
 const section = ref<Section>(props.embeddedSection ?? 'overview')
 const session = useSessionStore()
 const route = useRoute()
@@ -70,7 +80,7 @@ const loadDirectory = async (allowRecent = false) => {
   if (directoryRequest) return directoryRequest
   if (allowRecent && directory.value && Date.now() - directoryLoadedAt < 10_000) return directory.value
   if (!frontendApi.getSchoolAdminDirectory) throw new Error('学校目录服务不可用')
-  directoryRequest = frontendApi.getSchoolAdminDirectory()
+  directoryRequest = frontendApi.getSchoolAdminDirectory(...scopeArgs())
     .then(({ data }) => {
       directory.value = data
       directoryLoadedAt = Date.now()
@@ -97,7 +107,14 @@ const loadingAccounts = ref(false)
 const error = ref('')
 const notice = ref('')
 const rows = ref<LifecycleRosterRow[]>([])
+const rosterSources = shallowRef<RosterInputRow[]>([])
+const rosterWorksheets = shallowRef<RosterWorksheet[]>([])
+const staffSources = shallowRef<RosterInputRow[]>([])
+const staffWorksheets = shallowRef<RosterWorksheet[]>([])
+const chosenRosterWorksheets = computed(() => [...new Set(rosterSources.value.map((row) => row.worksheet).filter(Boolean))])
+const chosenStaffWorksheets = computed(() => [...new Set(staffSources.value.map((row) => row.worksheet).filter(Boolean))])
 const preview = ref<LifecycleRosterPreview | null>(null)
+const rosterPreviewFromServer = ref(false)
 const rosterRun = ref('')
 const rosterImportKey = ref('')
 const rosterProcessed = ref(0)
@@ -322,7 +339,7 @@ const loadData = async () => {
   try {
     if (!frontendApi.getLifecycleAccountSummary || !frontendApi.getSchoolAdminDirectory) throw new Error('账号生命周期服务不可用')
     const [summaryResponse] = await Promise.all([
-      frontendApi.getLifecycleAccountSummary(), loadDirectory(),
+      frontendApi.getLifecycleAccountSummary(...scopeArgs()), loadDirectory(),
     ])
     summary.value = summaryResponse.data
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '读取账号信息失败' }
@@ -343,7 +360,7 @@ async function loadSectionDetails(current: Section) {
 watch(section, (current) => { void loadSectionDetails(current) })
 
 const downloadRosterTemplate = () => {
-  const csv = '\uFEFF# psynova_student_roster_template_v1\r\nstudent_number,display_name,class_ref,grade_level\r\n'
+  const csv = `\uFEFF${STUDENT_ROSTER_MARKER}\r\n${STUDENT_ROSTER_COLUMNS.join(',')}\r\n`
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url; link.download = 'psynova-roster-template-v1.csv'; link.click(); URL.revokeObjectURL(url)
@@ -358,94 +375,115 @@ const downloadStaffRosterTemplate = () => {
 
 let rosterRead: AbortController | undefined
 let staffRead: AbortController | undefined
-const parseRosterFile = async (file?: File) => {
-  rosterRead?.abort()
-  const request = new AbortController()
-  rosterRead = request
+function clearStudentRoster() {
   clearFeedback(); preview.value = null; rosterRun.value = ''; rosterImportKey.value = ''; rows.value = []
+  rosterPreviewFromServer.value = false
+  rosterSources.value = []
   rosterProcessed.value = 0
   rosterCreated.value = 0
   pendingCredentialUserIds.value = []
   rosterCredentialDetails.value = {}
-  if (!file) return
-  if (file.size > ROSTER_WORKBOOK_BYTES) { error.value = '文件不能超过 1 MiB'; return }
+}
+
+function clearStaffRoster() {
+  confirmStaffImport.value = false
+  clearFeedback(); staffRows.value = []; staffSources.value = []
+}
+
+function prepareStudentRoster(sheets: readonly LocalRosterSheet[]) {
+  clearStudentRoster()
   try {
-    const expected = ['student_number', 'display_name', 'class_ref', 'grade_level']
-    const records = await readSchoolRosterRecords(file, request.signal)
-    if (request.signal.aborted) return
-    const marker = rosterTemplateMarker(records[0], '# psynova_student_roster_template_')
-    if (marker) {
-      if (marker !== '# psynova_student_roster_template_v1') throw new Error('花名册模板版本不受支持')
-      records.shift()
-    }
-    if (JSON.stringify(records.shift()) !== JSON.stringify(expected)) throw new Error('模板列不匹配')
-    if (records.length < 1 || records.length > SCHOOL_ROSTER_ROWS) throw new Error('导入须包含 1 到 3000 行学生记录')
-    rows.value = records.map((record, index) => {
-      if ((record.length !== 3 && record.length !== 4) || record.slice(0, 3).some((cell) => !cell)) throw new Error(`第 ${index + 2} 行信息不完整`)
+    const selected = collectRosterRows(sheets, 'student_roster')
+    rows.value = selected.map((row, index) => {
+      const record = row.cells
+      if ((record.length !== 3 && record.length !== 4) || record.slice(0, 3).some((cell) => !cell)) throw new Error(`${rosterRowLabel(row, index + 2)}信息不完整`)
       return { row_no: index + 1, student_number: record[0]!, display_name: record[1]!, class_ref: record[2]!, ...(record[3] ? { grade_level: record[3] } : {}) }
     })
-    notice.value = `已读取 ${rows.value.length} 行，按班级分组预览`
+    rosterSources.value = selected
     void previewRoster()
   } catch (cause) {
-    if (request.signal.aborted) return
-    rows.value = []; error.value = cause instanceof Error ? cause.message : '无法读取文件'
+    error.value = cause instanceof Error ? cause.message : '无法读取文件'
   }
 }
 
-const parseStaffFile = async (file?: File) => {
-  staffRead?.abort()
+function prepareStaffRoster(sheets: readonly LocalRosterSheet[]) {
+  clearStaffRoster()
+  try {
+    const selected = collectRosterRows(sheets, 'staff_roster')
+    const employeeRows = new Map<string, string>()
+    staffRows.value = selected.map((row, index) => {
+      const record = row.cells
+      const label = rosterRowLabel(row, index + 2)
+      if (record.length !== 4 || record.slice(0, 3).some((cell) => !cell)) throw new Error(`${label}信息不完整`)
+      const employeeRef = record[0]!
+      if (!/^[ -~]{1,128}$/.test(employeeRef)) throw new Error(`${label}教职工编号须为 1 到 128 个可打印英文字母、数字或符号`)
+      const employeeKey = employeeRef.toLowerCase()
+      const priorRow = employeeRows.get(employeeKey)
+      if (priorRow !== undefined) throw new Error(`${label}与${priorRow}的教职工编号重复`)
+      employeeRows.set(employeeKey, label)
+      if (record[1]!.length > 120) throw new Error(`${label}姓名不能超过 120 个字符`)
+      const role = record[2]
+      if (role !== 'teacher' && role !== 'psychological_specialist') throw new Error(`${label}角色必须是 teacher 或 psychological_specialist`)
+      const classRefs = record[3] ? record[3].split('|').map((value) => value.trim()).filter(Boolean) : []
+      if (classRefs.length > 50 || new Set(classRefs).size !== classRefs.length || classRefs.some((ref) => ref.length > 128)) {
+        throw new Error(`${label}班级编号存在重复、过长或超出 50 个`)
+      }
+      if (role === 'teacher' && classRefs.length === 0) throw new Error(`${label}普通教师必须填写任教班级`)
+      if (role === 'psychological_specialist' && classRefs.length > 0) throw new Error(`${label}心理老师不能分配普通教师班级范围`)
+      return { row_no: index + 1, employee_ref: employeeRef, display_name: record[1]!, role, class_refs: classRefs }
+    })
+    staffSources.value = selected
+    notice.value = `已读取 ${staffRows.value.length} 行教职工名单`
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '无法读取文件'
+  }
+}
+
+async function parseRosterFile(kind: RosterKind, file?: File, prepared?: RosterWorksheet[]) {
+  const student = kind === 'student_roster'
   const request = new AbortController()
-  staffRead = request
-  confirmStaffImport.value = false
-  clearFeedback(); staffRows.value = []
+  const choices = student ? rosterWorksheets : staffWorksheets
+  const prepare = student ? prepareStudentRoster : prepareStaffRoster
+  if (student) {
+    rosterRead?.abort()
+    rosterRead = request
+    clearStudentRoster()
+  } else {
+    staffRead?.abort()
+    staffRead = request
+    clearStaffRoster()
+  }
+  choices.value = []
   if (!file) return
   if (file.size > ROSTER_WORKBOOK_BYTES) { error.value = '文件不能超过 1 MiB'; return }
   try {
-    const records = await readSchoolRosterRecords(file, request.signal)
-    if (request.signal.aborted) return
-    const marker = rosterTemplateMarker(records[0], '# psynova_staff_roster_template_')
-    if (marker) {
-      if (marker !== STAFF_ROSTER_MARKER) throw new Error('教职工模板版本不受支持')
-      records.shift()
+    if (/\.xlsx$/i.test(file.name)) {
+      const sheets = prepared ?? await readRosterWorksheets(file, request.signal)
+      if (request.signal.aborted) return
+      const matches = sheets.filter((sheet) => sheet.kind === kind)
+      if (!matches.length) throw new Error('未找到符合当前名单模板的可见工作表')
+      choices.value = matches
+      if (matches.length === 1) prepare(matches)
+    } else {
+      const records = await readSchoolRosterCsv(file, request.signal)
+      if (!request.signal.aborted) prepare([{ name: '', records }])
     }
-    if (JSON.stringify(records.shift()) !== JSON.stringify(STAFF_ROSTER_COLUMNS)) {
-      throw new Error('教职工模板列不匹配')
-    }
-    if (records.length < 1 || records.length > SCHOOL_ROSTER_ROWS) throw new Error('名单须包含 1 到 3000 行教职工记录')
-    const employeeRows = new Map<string, number>()
-    staffRows.value = records.map((record, index) => {
-      if (record.length !== 4 || record.slice(0, 3).some((cell) => !cell)) throw new Error(`第 ${index + 2} 行信息不完整`)
-      const employeeRef = record[0]!
-      if (!/^[ -~]{1,128}$/.test(employeeRef)) throw new Error(`第 ${index + 2} 行教职工编号须为 1 到 128 个可打印英文字母、数字或符号`)
-      const employeeKey = employeeRef.toLowerCase()
-      const priorRow = employeeRows.get(employeeKey)
-      if (priorRow !== undefined) throw new Error(`第 ${index + 2} 行与第 ${priorRow} 行的教职工编号重复`)
-      employeeRows.set(employeeKey, index + 2)
-      if (record[1]!.length > 120) throw new Error(`第 ${index + 2} 行姓名不能超过 120 个字符`)
-      const role = record[2]
-      if (role !== 'teacher' && role !== 'psychological_specialist') throw new Error(`第 ${index + 2} 行角色必须是 teacher 或 psychological_specialist`)
-      const classRefs = record[3] ? record[3].split('|').map((value) => value.trim()).filter(Boolean) : []
-      if (classRefs.length > 50 || new Set(classRefs).size !== classRefs.length || classRefs.some((ref) => ref.length > 128)) {
-        throw new Error(`第 ${index + 2} 行班级编号存在重复、过长或超出 50 个`)
-      }
-      if (role === 'teacher' && classRefs.length === 0) throw new Error(`第 ${index + 2} 行普通教师必须填写任教班级`)
-      if (role === 'psychological_specialist' && classRefs.length > 0) throw new Error(`第 ${index + 2} 行心理老师不能分配普通教师班级范围`)
-      return { row_no: index + 1, employee_ref: employeeRef, display_name: record[1]!, role, class_refs: classRefs }
-    })
-    notice.value = `已读取 ${staffRows.value.length} 行教职工名单`
   } catch (cause) {
-    if (request.signal.aborted) return
-    staffRows.value = []; error.value = cause instanceof Error ? cause.message : '无法读取文件'
+    if (!request.signal.aborted) error.value = cause instanceof Error ? cause.message : '无法读取文件'
   }
 }
 
-function readAttachedRoster(file?: File) {
-  if (busy.value || rosterImportKey.value) return
-  if (props.embeddedSection === 'staff') void parseStaffFile(file)
-  if (props.embeddedSection === 'roster' && file) void parseRosterFile(file)
+let lastAttachedRoster: RosterAttachment | undefined
+function readAttachedRoster(attachment?: RosterAttachment) {
+  if (attachment === lastAttachedRoster || busy.value || rosterImportKey.value) return
+  if (!props.embeddedSection) return
+  const kind = props.embeddedSection === 'staff' ? 'staff_roster' : 'student_roster'
+  if (attachment && attachment.kind !== kind) return
+  lastAttachedRoster = attachment
+  void parseRosterFile(kind, attachment?.file, attachment?.worksheets)
 }
 
-watch(() => props.initialRosterFile, readAttachedRoster)
+watch([() => props.initialRosterAttachment, busy, rosterImportKey], ([attachment]) => readAttachedRoster(attachment))
 
 function rosterBatch(offset: number) {
   // Propagate a supplied grade to blank entries in the same named class,
@@ -487,8 +525,9 @@ const previewRoster = async () => {
       for (let index = 0; index < offsets.length; index += rosterPreviewConcurrency) {
         const window = offsets.slice(index, index + rosterPreviewConcurrency)
         const results = await Promise.all(window.map(async (offset) => ({
-          offset, receipt: (await submitPreview(rosterBatch(offset))).data,
+          offset, receipt: (await submitPreview(rosterBatch(offset), ...scopeArgs())).data,
         })))
+        rosterPreviewFromServer.value = true
         for (const { offset, receipt } of results) {
           valid = valid && receipt.valid
           errors.push(...receipt.errors.map((item) => ({ ...item, row_no: item.row_no + offset })))
@@ -529,7 +568,7 @@ const previewRoster = async () => {
 async function issuePendingRosterCredentials() {
   if (!pendingCredentialUserIds.value.length) return
   if (!frontendApi.issueLifecycleCredentials) throw new Error('初始密码生成服务不可用')
-  const issued = (await frontendApi.issueLifecycleCredentials(pendingCredentialUserIds.value)).data
+  const issued = (await frontendApi.issueLifecycleCredentials(pendingCredentialUserIds.value, ...scopeArgs())).data
   credentialRows.value.push(...issued.credentials.map((row) => ({
     ...row, class_ref: rosterCredentialDetails.value[row.user_id]?.className || row.class_ref || '', role: 'student' as const,
   })))
@@ -553,7 +592,7 @@ const importRoster = async () => {
     while (rosterProcessed.value < rows.value.length) {
       const offset = rosterProcessed.value
       const batch = rosterBatch(offset)
-      const result = (await frontendApi.importLifecycleRoster(batch, rosterImportKey.value + '-' + offset)).data
+      const result = (await frontendApi.importLifecycleRoster(batch, rosterImportKey.value + '-' + offset, ...scopeArgs())).data
       if (result.status !== 'COMPLETED' || result.row_count !== batch.length
         || result.created_count + result.skipped_count !== batch.length
         || result.accounts.length !== result.created_count) {
@@ -592,7 +631,7 @@ const importStaffRoster = async () => {
   clearFeedback(); busy.value = true
   try {
     if (!frontendApi.importLifecycleStaff || staffRows.value.length === 0) throw new Error('请选择教职工名单')
-    const result = (await frontendApi.importLifecycleStaff(staffRows.value)).data
+    const result = (await frontendApi.importLifecycleStaff(staffRows.value, ...scopeArgs())).data
     if (result.created_count !== staffRows.value.length) throw new Error('未能确认教职工导入结果')
     credentialRows.value = result.credentials.map((row) => ({
       user_id: row.user_id,
@@ -618,7 +657,7 @@ const refreshRosterRun = async () => {
   if (!rosterRun.value || !frontendApi.getLifecycleRosterImport) return
   clearFeedback(); busy.value = true
   try {
-    const result = (await frontendApi.getLifecycleRosterImport(rosterRun.value)).data
+    const result = (await frontendApi.getLifecycleRosterImport(rosterRun.value, ...scopeArgs())).data
     notice.value = `导入状态：${result.status}，新增 ${result.created_count} 个，跳过 ${result.skipped_count} 个`
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '读取导入结果失败' }
   finally { busy.value = false }
@@ -724,7 +763,7 @@ const issueCredentials = async () => {
   try {
     if (!frontendApi.issueLifecycleCredentials || credentialUsers.value.length === 0) throw new Error('请选择待签发账号')
     if (credentialUsers.value.length > 200) throw new Error('每批最多签发 200 个账号，请按角色分批操作')
-    const result = await frontendApi.issueLifecycleCredentials(credentialUsers.value)
+    const result = await frontendApi.issueLifecycleCredentials(credentialUsers.value, ...scopeArgs())
     credentialRows.value = result.data.credentials.map((row) => ({
       ...row,
       role: directory.value?.members.find((member) => member.user_id === row.user_id)?.role as 'student' | 'teacher' | undefined,
@@ -848,7 +887,7 @@ const approveRecovery = async (ticket: LifecycleRecoveryTicket) => {
 
 onMounted(() => {
   void loadData()
-  if (props.initialRosterFile) readAttachedRoster(props.initialRosterFile)
+  if (props.initialRosterAttachment) readAttachedRoster(props.initialRosterAttachment)
 })
 onUnmounted(() => {
   rosterRead?.abort()
@@ -857,6 +896,8 @@ onUnmounted(() => {
   passphrase.value = ''
   rows.value = []
   staffRows.value = []
+  rosterSources.value = []; staffSources.value = []
+  rosterWorksheets.value = []; staffWorksheets.value = []
 })
 </script>
 
@@ -887,15 +928,27 @@ onUnmounted(() => {
       <h3>导入学生名单</h3>
       <p>下载模板，填写学号、姓名、班级名称（或已有编号）和年级。上传后核对预览，确认即可自动建班、归班并生成初始账号。</p>
       <button type="button" class="lifecycle__secondary" @click="downloadRosterTemplate">下载 CSV 模板</button>
-      <label class="lifecycle__field">选择 CSV 或 XLSX 文件<input type="file" accept=".csv,.xlsx" :disabled="busy || Boolean(rosterImportKey)" @change="parseRosterFile(($event.target as HTMLInputElement).files?.[0])"></label>
+      <label class="lifecycle__field">选择 CSV 或 XLSX 文件<input type="file" accept=".csv,.xlsx" :disabled="busy || Boolean(rosterImportKey)" @change="parseRosterFile('student_roster', ($event.target as HTMLInputElement).files?.[0])"></label>
+      <RosterWorksheetPicker v-if="rosterWorksheets.length > 1" :sheets="rosterWorksheets" :disabled="busy || Boolean(rosterImportKey)" @apply="prepareStudentRoster" @invalidate="clearStudentRoster" />
+      <p v-if="chosenRosterWorksheets.length">已选工作表：{{ chosenRosterWorksheets.join('、') }}</p>
       <p v-if="rows.length" class="lifecycle__boundary">{{ rows.length }} 条记录，预览前 {{ Math.min(rows.length, 30) }} 条</p>
-      <div v-if="rows.length" class="lifecycle__table-wrap"><table><thead><tr><th>行号</th><th>学号</th><th>姓名</th><th>班级</th><th>年级</th></tr></thead><tbody><tr v-for="row in rows.slice(0, 30)" :key="row.row_no"><td>{{ row.row_no }}</td><td>{{ row.student_number }}</td><td>{{ row.display_name }}</td><td>{{ row.class_ref }}</td><td>{{ row.grade_level || '—' }}</td></tr></tbody></table></div>
+      <div v-if="rows.length" class="lifecycle__table-wrap">
+        <table aria-label="学生名单预览">
+          <thead><tr><th>{{ chosenRosterWorksheets.length ? '来源' : '行号' }}</th><th>学号</th><th>姓名</th><th>班级</th><th>年级</th></tr></thead>
+          <tbody>
+            <tr v-for="row in rows.slice(0, 30)" :key="row.row_no">
+              <td>{{ chosenRosterWorksheets.length ? rosterRowLabel(rosterSources[row.row_no - 1], row.row_no) : row.row_no }}</td>
+              <td>{{ row.student_number }}</td><td>{{ row.display_name }}</td><td>{{ row.class_ref }}</td><td>{{ row.grade_level || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <div v-if="preview" class="lifecycle__preview-summary" role="status">
-        <span>服务端预览：{{ preview.row_count }} 条</span><span>{{ preview.class_plan?.length || preview.class_groups?.length || 0 }} 个班级</span><span v-if="preview.class_plan?.length">新建 {{ preview.class_plan.filter((item) => item.action === 'CREATE').length }} 个</span><span>异常 {{ preview.errors.length }} 条</span>
+        <span>{{ rosterPreviewFromServer ? '服务端预览' : '本地核对' }}：{{ preview.row_count }} 条</span><span>{{ preview.class_plan?.length || preview.class_groups?.length || 0 }} 个班级</span><span v-if="preview.class_plan?.length">新建 {{ preview.class_plan.filter((item) => item.action === 'CREATE').length }} 个</span><span>异常 {{ preview.errors.length }} 条</span>
       </div>
       <div v-if="preview?.class_plan?.length" class="lifecycle__table-wrap lifecycle__table-wrap--summary"><table><thead><tr><th>班级</th><th>年级</th><th>人数</th><th>处理方式</th></tr></thead><tbody><tr v-for="group in preview.class_plan" :key="group.class_ref"><td>{{ group.display_name }}</td><td>{{ group.grade_level || '—' }}</td><td>{{ group.row_count }}</td><td>{{ group.action === 'CREATE' ? '自动新建' : '复用已有班级' }}</td></tr></tbody></table></div>
       <div v-else-if="preview?.class_groups?.length" class="lifecycle__table-wrap lifecycle__table-wrap--summary"><table><thead><tr><th>班级</th><th>人数</th></tr></thead><tbody><tr v-for="group in preview.class_groups" :key="group.class_ref"><td>{{ group.class_ref }}</td><td>{{ group.row_count }}</td></tr></tbody></table></div>
-      <ul v-if="preview?.errors.length" class="lifecycle__issues" aria-label="导入异常"><li v-for="(item, index) in preview.errors" :key="`${item.row_no}:${item.code}:${index}`">第 {{ item.row_no }} 条：{{ rosterIssueLabel(item.code) }}</li></ul>
+      <ul v-if="preview?.errors.length" class="lifecycle__issues" aria-label="导入异常"><li v-for="(item, index) in preview.errors" :key="`${item.row_no}:${item.code}:${index}`">{{ rosterSources[item.row_no - 1]?.worksheet ? rosterRowLabel(rosterSources[item.row_no - 1], item.row_no) : `第 ${item.row_no} 条` }}：{{ rosterIssueLabel(item.code) }}</li></ul>
       <p v-if="rosterImportKey" role="status">已处理 {{ rosterProcessed }} / {{ rows.length }} 条，已签发 {{ credentialRows.length }} 份初始凭据，请在处理完成后下载</p>
       <button class="lifecycle__primary" type="button" :disabled="busy || !preview?.valid || Boolean(preview.errors.length)" @click="importRoster">{{ rosterImportKey ? '继续导入' : '导入并生成初始账号' }}</button>
       <button v-if="rosterRun" class="lifecycle__secondary" type="button" :disabled="busy" @click="refreshRosterRun">查看最近一批</button>
@@ -905,7 +958,9 @@ onUnmounted(() => {
       <div v-if="isSyntheticDemo" class="lifecycle__staff-import">
         <h3>导入普通教师和心理教师名单</h3>
         <button type="button" class="lifecycle__secondary" @click="downloadStaffRosterTemplate">下载 CSV 模板</button>
-        <label class="lifecycle__field">选择 CSV 或 XLSX 文件<input type="file" accept=".csv,.xlsx" :disabled="busy" @change="parseStaffFile(($event.target as HTMLInputElement).files?.[0])"></label>
+        <label class="lifecycle__field">选择 CSV 或 XLSX 文件<input type="file" accept=".csv,.xlsx" :disabled="busy" @change="parseRosterFile('staff_roster', ($event.target as HTMLInputElement).files?.[0])"></label>
+        <RosterWorksheetPicker v-if="staffWorksheets.length > 1" :sheets="staffWorksheets" :disabled="busy" @apply="prepareStaffRoster" @invalidate="clearStaffRoster" />
+        <p v-if="chosenStaffWorksheets.length">已选工作表：{{ chosenStaffWorksheets.join('、') }}</p>
         <p>每次最多 3,000 人。普通教师班级用竖线分隔，心理教师不填班级</p>
         <div v-if="staffRows.length" class="lifecycle__boundary">已读取 {{ staffRows.length }} 行，普通教师 {{ staffRows.filter(row => row.role === 'teacher').length }} 人，心理教师 {{ staffRows.filter(row => row.role === 'psychological_specialist').length }} 人</div>
         <template v-if="embeddedSection === 'staff' && staffRows.length">
@@ -922,7 +977,7 @@ onUnmounted(() => {
             </table>
           </div>
           <ul v-if="staffClassIssues.length" class="lifecycle__issues" aria-label="教职工名单异常">
-            <li v-for="row in staffClassIssues.slice(0, 30)" :key="row.row_no">第 {{ row.row_no + 1 }} 行包含本校不可用的任教班级</li>
+            <li v-for="row in staffClassIssues.slice(0, 30)" :key="row.row_no">{{ rosterRowLabel(staffSources[row.row_no - 1], row.row_no + 1) }}包含本校不可用的任教班级</li>
           </ul>
         </template>
         <button class="lifecycle__primary" type="button" :disabled="busy || !staffRows.length || Boolean(staffClassIssues.length)" @click="embeddedSection === 'staff' ? confirmStaffImport = true : importStaffRoster()">{{ busy ? '正在处理…' : embeddedSection === 'staff' ? '核对并导入' : '导入并生成初始账号' }}</button>

@@ -220,6 +220,37 @@ async def test_stale_browser_scope_cannot_operate_on_the_other_school(client, to
     assert stale_upload.json()["detail"] == "workspace context changed"
 
 
+async def test_stale_roster_workbench_cannot_send_records_to_another_school(client, tools):
+    csrf = await login(client)
+    await select(client, csrf, "ADMIN", FIRST)
+    session = (await client.get("/api/v1/auth/me")).json()["data"]
+    scope = json.dumps([session["user_id"], FIRST, "school_admin"], separators=(",", ":"))
+    stale = {**csrf, "X-PsyNova-Workspace-Scope": quote(scope, safe=""),
+             "Idempotency-Key": "stale-roster-fixture"}
+    await select(client, csrf, "ADMIN", SECOND)
+    student = {"rows": [{
+        "row_no": 1, "student_number": "QA-stale", "display_name": "合成学生", "class_ref": "QA-a",
+    }], "auto_create_classes": True}
+    staff = {"rows": [{
+        "row_no": 1, "employee_ref": "QA-stale", "display_name": "合成教师",
+        "role": "psychological_specialist", "class_refs": [],
+    }]}
+    for method, path, body in [
+        ("GET", "directory", None),
+        ("GET", "accounts/summary", None),
+        ("GET", "roster/imports/QA-stale", None),
+        ("POST", "roster/preview", student),
+        ("POST", "roster/import", student),
+        ("POST", "accounts/credentials/issue", {"user_ids": ["QA-stale"]}),
+        ("POST", "staff/import", staff),
+    ]:
+        response = await client.request(
+            method, f"/api/v1/school/admin/{path}", headers=stale, json=body,
+        )
+        assert response.status_code == 409, path
+        assert response.json()["detail"] == "workspace context changed"
+
+
 @pytest.mark.parametrize(
     ("role", "text", "kind"),
     [

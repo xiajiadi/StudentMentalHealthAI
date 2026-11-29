@@ -1875,9 +1875,10 @@ export class RealApiProvider implements FrontendApi {
     }))
   }
 
-  async getSchoolAdminDirectory(): Promise<ApiEnvelope<SchoolDirectory>> {
+  async getSchoolAdminDirectory(expectedScope?: string): Promise<ApiEnvelope<SchoolDirectory>> {
     const response = await unwrap<unknown>(() => apiClient.request({
       method: 'GET', url: '/api/v1/school/admin/directory', parseAs: 'json',
+      ...this.lifecycleScope(expectedScope),
     }))
     return { ...response, data: mapSchoolDirectory(response.data) }
   }
@@ -2467,12 +2468,17 @@ export class RealApiProvider implements FrontendApi {
     return { ...response, data: caseData }
   }
 
-  private async lifecycleWrite<T>(path: string, body: Record<string, unknown>, idempotencyKey?: string): Promise<ApiEnvelope<T>> {
+  private lifecycleScope(expectedScope?: string): { headers?: Record<string, string> } {
+    return expectedScope ? { headers: { [workspaceScopeHeader]: encodeURIComponent(expectedScope) } } : {}
+  }
+
+  private async lifecycleWrite<T>(path: string, body: Record<string, unknown>, idempotencyKey?: string, expectedScope?: string): Promise<ApiEnvelope<T>> {
     await this.ensureCsrfToken()
     return unwrap<T>(() => apiClient.request({
       method: 'POST', url: path, body, parseAs: 'json',
       headers: {
         'Content-Type': 'application/json',
+        ...this.lifecycleScope(expectedScope).headers,
         ...(idempotencyKey ? mutationHeaders(this.csrfToken, idempotencyKey) : { 'X-CSRF-Token': this.csrfToken }),
       },
     }))
@@ -2485,20 +2491,20 @@ export class RealApiProvider implements FrontendApi {
     }))
   }
 
-  async previewLifecycleRoster(rows: LifecycleRosterRow[]): Promise<ApiEnvelope<LifecycleRosterPreview>> {
-    return this.lifecycleWrite('/api/v1/school/admin/roster/preview', { rows, auto_create_classes: true })
+  async previewLifecycleRoster(rows: LifecycleRosterRow[], expectedScope?: string): Promise<ApiEnvelope<LifecycleRosterPreview>> {
+    return this.lifecycleWrite('/api/v1/school/admin/roster/preview', { rows, auto_create_classes: true }, undefined, expectedScope)
   }
 
-  async importLifecycleRoster(rows: LifecycleRosterRow[], idempotencyKey: string): Promise<ApiEnvelope<LifecycleRosterImport>> {
-    return this.lifecycleWrite('/api/v1/school/admin/roster/import', { rows, auto_create_classes: true }, idempotencyKey)
+  async importLifecycleRoster(rows: LifecycleRosterRow[], idempotencyKey: string, expectedScope?: string): Promise<ApiEnvelope<LifecycleRosterImport>> {
+    return this.lifecycleWrite('/api/v1/school/admin/roster/import', { rows, auto_create_classes: true }, idempotencyKey, expectedScope)
   }
 
-  async getLifecycleRosterImport(runRef: string): Promise<ApiEnvelope<LifecycleRosterImport>> {
-    return unwrap(() => apiClient.request({ method: 'GET', url: `/api/v1/school/admin/roster/imports/${encodeURIComponent(runRef)}`, parseAs: 'json' }))
+  async getLifecycleRosterImport(runRef: string, expectedScope?: string): Promise<ApiEnvelope<LifecycleRosterImport>> {
+    return unwrap(() => apiClient.request({ method: 'GET', url: `/api/v1/school/admin/roster/imports/${encodeURIComponent(runRef)}`, parseAs: 'json', ...this.lifecycleScope(expectedScope) }))
   }
 
-  async getLifecycleAccountSummary(): Promise<ApiEnvelope<LifecycleAccountSummary>> {
-    return unwrap(() => apiClient.request({ method: 'GET', url: '/api/v1/school/admin/accounts/summary', parseAs: 'json' }))
+  async getLifecycleAccountSummary(expectedScope?: string): Promise<ApiEnvelope<LifecycleAccountSummary>> {
+    return unwrap(() => apiClient.request({ method: 'GET', url: '/api/v1/school/admin/accounts/summary', parseAs: 'json', ...this.lifecycleScope(expectedScope) }))
   }
 
   async listStaffInvitations(input?: { limit: number; offset: number; search: string }): Promise<ApiEnvelope<LifecycleStaffInvitation[]>> {
@@ -2570,12 +2576,12 @@ export class RealApiProvider implements FrontendApi {
     )
   }
 
-  async issueLifecycleCredentials(userIds: string[]): Promise<ApiEnvelope<{ credentials: LifecycleCredential[] }>> {
-    return this.lifecycleWrite('/api/v1/school/admin/accounts/credentials/issue', { user_ids: userIds })
+  async issueLifecycleCredentials(userIds: string[], expectedScope?: string): Promise<ApiEnvelope<{ credentials: LifecycleCredential[] }>> {
+    return this.lifecycleWrite('/api/v1/school/admin/accounts/credentials/issue', { user_ids: userIds }, undefined, expectedScope)
   }
 
-  async importLifecycleStaff(rows: LifecycleStaffRosterRow[]): Promise<ApiEnvelope<LifecycleStaffRosterImport>> {
-    const response = await this.lifecycleWrite<unknown>('/api/v1/school/admin/staff/import', { rows })
+  async importLifecycleStaff(rows: LifecycleStaffRosterRow[], expectedScope?: string): Promise<ApiEnvelope<LifecycleStaffRosterImport>> {
+    const response = await this.lifecycleWrite<unknown>('/api/v1/school/admin/staff/import', { rows }, undefined, expectedScope)
     const data = response.data
     if (!isRecord(data) || !Array.isArray(data.credentials)
       || data.delivery_status !== 'MANUAL_HANDOFF_REQUIRED'

@@ -7,9 +7,9 @@ const contentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml
 
 const xml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 
-export function workbook(sheets: { name: string; rows: (string | number | null)[][] }[]) {
-  const definitions = sheets.map(({ name }, index) =>
-    `<sheet name="${xml(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`,
+export function workbook(sheets: { name: string; state?: 'hidden' | 'veryHidden'; rows: (string | number | null)[][] }[]) {
+  const definitions = sheets.map(({ name, state }, index) =>
+    `<sheet name="${xml(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"${state ? ` state="${state}"` : ''}/>`,
   )
   const mappings = sheets.map((_, index) =>
     `<Relationship Id="rId${index + 1}" Type="${rel}/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`,

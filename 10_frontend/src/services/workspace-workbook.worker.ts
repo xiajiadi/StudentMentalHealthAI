@@ -8,7 +8,7 @@ self.onmessage = async (event: MessageEvent<{ file: File; mode: WorkbookMode }>)
   try {
     const buffer = await event.data.file.arrayBuffer()
     result = event.data.mode === 'roster'
-      ? { records: await readRosterWorkbook(buffer) }
+      ? { rosterSheets: await readRosterWorkbook(buffer) }
       : { sheets: await readWorkspaceWorkbook(buffer) }
   } catch (error) {
     result = { error: workbookError(error) }

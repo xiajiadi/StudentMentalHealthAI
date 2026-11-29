@@ -21,19 +21,21 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules() }
 
 describe('RealApiProvider account lifecycle endpoints', () => {
   it('requests real account summary and opts into auto-creating classes for roster preview', async () => {
+    const scope = JSON.stringify(['USER-test', 'PUBLICDEMO_fixture', 'school_admin'])
     const { provider, fetchMock } = await providerFor(async (request) => {
       const url = new URL(request.url)
       if (url.pathname === '/api/v1/auth/csrf') return envelope({ csrf_token: 'csrf-test' })
       if (url.pathname === '/api/v1/school/admin/accounts/summary') return envelope({ total_accounts: 12, active_accounts: 8, pending_activation: 3, suspended_accounts: 1, classes: 2, invitations_issued: 2, invitations_accepted: 1, invitations_expired: 0, invitations_revoked: 1, recovery_queue_count: 3 })
       if (url.pathname === '/api/v1/school/admin/roster/preview') {
         expect(request.method).toBe('POST')
+        expect(request.headers.get('X-PsyNova-Workspace-Scope')).toBe(encodeURIComponent(scope))
         expect(await request.json()).toEqual({ rows: [{ row_no: 1, student_number: 'S-1', display_name: '合成学生', class_ref: 'C-1' }], auto_create_classes: true })
         return envelope({ valid: true, row_count: 1, errors: [], class_groups: [{ class_ref: 'C-1', row_count: 1 }] })
       }
       throw new Error(`Unexpected lifecycle endpoint: ${url.pathname}`)
     })
     await expect(provider.getLifecycleAccountSummary()).resolves.toMatchObject({ data: { total_accounts: 12, invitations_issued: 2, recovery_queue_count: 3 } })
-    await expect(provider.previewLifecycleRoster([{ row_no: 1, student_number: 'S-1', display_name: '合成学生', class_ref: 'C-1' }])).resolves.toMatchObject({ data: { valid: true, row_count: 1 } })
+    await expect(provider.previewLifecycleRoster([{ row_no: 1, student_number: 'S-1', display_name: '合成学生', class_ref: 'C-1' }], scope)).resolves.toMatchObject({ data: { valid: true, row_count: 1 } })
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 

@@ -24,6 +24,7 @@ from smhai_backend.domains.auth.dependencies import (
 )
 from smhai_backend.domains.models import Actor, BackendRole
 from smhai_backend.domains.school_directory.schemas import DisplayNameRequest
+from smhai_backend.domains.workspace_agent import check_workspace_scope
 
 from .schemas import (
     AcceptInvitationRequest,
@@ -101,6 +102,7 @@ def _public_rate_limit(request: Request, username: str) -> None:
     responses=problem_responses(ErrorCode.AUTH_SESSION_EXPIRED, ErrorCode.FORBIDDEN),
 )
 async def account_summary(request: Request, actor: CurrentActor):
+    await check_workspace_scope(request, actor)
     result = await request.app.state.container.school_account_lifecycle.account_summary(actor)
     return JSONResponse(_body(request, LifecycleAccountSummaryDto.model_validate(result)))
 
@@ -155,6 +157,7 @@ async def import_staff_roster(
     payload: StaffRosterImportRequest,
     actor: CsrfActor,
 ):
+    await check_workspace_scope(request, actor)
     container = request.app.state.container
     result = await container.school_account_lifecycle.import_school_staff_roster(
         actor,

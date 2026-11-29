@@ -1911,6 +1911,120 @@ test('an administrator keeps Excel rosters in the private import workflow', asyn
   await expect(page.getByRole('dialog', { name: '选择表格统计' })).toHaveCount(0)
 })
 
+test('an administrator imports selected Excel worksheets and checks two new classes in chat', async ({ page }) => {
+  test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page)
+  await chooseRole(page, 'ADMIN', '/admin/workspace')
+  const directoryUrl = origin + '/api/v1/school/admin/directory'
+  const initial = await page.request.get(directoryUrl)
+  expect(initial.ok()).toBe(true)
+  const before = (await initial.json()).data.members.filter((member: { role: string }) => member.role === 'student').length
+  const suffix = randomUUID().replace(/-/g, '').slice(0, 10)
+  const header = ['student_number', 'display_name', 'class_ref', 'grade_level']
+  const students = [
+    [`EXA-${suffix}`, `合成多表学生甲${suffix}`, `合成多表甲班${suffix}`, '高一'],
+    [`EXB-${suffix}`, `合成多表学生乙${suffix}`, `合成多表乙班${suffix}`, '高一'],
+  ]
+  const file = workbook([
+    { name: '说明页', rows: [['WS_PRIVATE_NOTE']] },
+    { name: '教职工表', rows: [['employee_ref', 'display_name', 'role', 'class_refs'], ['STAFFMARK', '合成员工', 'psychological_specialist', '']] },
+    { name: '班甲名册', rows: [header, students[0]] },
+    { name: '班乙名册', rows: [['# psynova_student_roster_template_v1'], header, students[1]] },
+    { name: '旧表复核', rows: [header, [students[0][0].toLowerCase(), '合成重复学生', '不应建的旧班', '高一']] },
+    { name: '隐藏名册', state: 'hidden', rows: [header, [`HIDDEN-${suffix}`, '合成隐藏学生', '不应建的隐藏班', '高一']] },
+  ])
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST') writes.push(new URL(request.url()).pathname)
+  })
+  await page.locator('#workspace-agent-composer input[type="file"]').setInputFiles({
+    name: 'synthetic-multisheet-roster.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from(file),
+  })
+  const kind = page.getByRole('dialog', { name: '选择名单类型' })
+  await kind.getByRole('button', { name: '学生名单', exact: true }).click()
+  const sheets = page.getByRole('group', { name: '选择要导入的工作表' })
+  await expect(sheets.getByRole('checkbox')).toHaveCount(3)
+  const importButton = page.getByRole('button', { name: '导入并生成初始账号', exact: true })
+  await expect(importButton).toBeDisabled()
+  await sheets.getByRole('checkbox', { name: /班甲名册/ }).check()
+  const duplicate = sheets.getByRole('checkbox', { name: /旧表复核/ })
+  await duplicate.check()
+  await sheets.getByRole('button', { name: '预览所选工作表' }).click()
+  await expect(page.getByRole('list', { name: '导入异常' })).toContainText('「旧表复核」第 2 行：文件中学号重复')
+  await expect(importButton).toBeDisabled()
+  expect(writes.some((path) => path.endsWith('/roster/preview') || path.endsWith('/roster/import'))).toBe(false)
+
+  await duplicate.uncheck()
+  await sheets.getByRole('checkbox', { name: /班乙名册/ }).check()
+  const preview = page.waitForResponse((response) => response.url().endsWith('/school/admin/roster/preview'))
+  await sheets.getByRole('button', { name: '预览所选工作表' }).click()
+  const previewReceipt = await preview
+  expect(previewReceipt.ok()).toBe(true)
+  await expect(page.getByText('服务端预览：2 条')).toBeVisible()
+  await expect(page.getByText('新建 2 个', { exact: true })).toBeVisible()
+  const sent = page.waitForRequest((request) => request.url().endsWith('/workspace-agent/conversation/turn'))
+  const prepared = await ask(page, '请打开这份合成学生花名册的导入预览，让我核对选中的班级', '发送任务')
+  const request = await sent
+  expect(request.postDataJSON().attachment).toBe('student_roster')
+  expect(previewReceipt.request().headers()['x-psynova-workspace-scope']).toBe(request.headers()['x-psynova-workspace-scope'])
+  const privateData = /多表学生|班甲名册|班乙名册|synthetic-multisheet|EX[AB]-|WS_PRIVATE_NOTE|STAFFMARK|HIDDEN-/
+  expect(request.postData()).not.toMatch(privateData)
+  expect(prepared.some((event) => event.view?.kind === 'roster_import' || event.type === 'safety')).toBe(true)
+  await expect(page.getByRole('table', { name: '学生名单预览' })).toBeVisible()
+  expect(writes.filter((path) => path.endsWith('/roster/import'))).toHaveLength(0)
+
+  const other = await page.context().newPage()
+  await chooseRole(other, 'TEACHER', '/teacher/workspace')
+  const stale = page.waitForResponse((response) => response.url().endsWith('/school/admin/roster/import'))
+  await importButton.click()
+  expect((await stale).status()).toBe(409)
+  await expect(page.getByRole('alert').filter({ hasText: '学校或角色已切换，请刷新工作区' })).toBeVisible()
+  expect(writes.some((path) => path.endsWith('/accounts/credentials/issue'))).toBe(false)
+  await chooseRole(other, 'ADMIN', '/admin/workspace')
+  await other.close()
+
+  const imported = page.waitForResponse((response) => response.url().endsWith('/school/admin/roster/import'))
+  const issued = page.waitForResponse((response) => response.url().endsWith('/school/admin/accounts/credentials/issue'))
+  await page.getByRole('button', { name: '继续导入', exact: true }).click()
+  const receipt = await imported
+  expect(receipt.status()).toBe(201)
+  expect((await receipt.json()).data.created_count).toBe(2)
+  expect(writes.filter((path) => path.endsWith('/roster/import'))).toHaveLength(2)
+  const credentialReceipt = await issued
+  expect(credentialReceipt.ok()).toBe(true)
+  const { credentials } = (await credentialReceipt.json()).data as { credentials: { login_name: string; credential: string }[] }
+  expect(credentials.length).toBe(2)
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载账号 CSV（2 份）', exact: true }).click()
+  const downloaded = await download
+  const csv = await readFile(await downloaded.path(), 'utf8')
+  expect(students.every(([studentNumber]) => csv.includes(studentNumber))).toBe(true)
+  expect(credentials.every((item) => item.credential.length > 0 && csv.includes(item.login_name) && csv.includes(item.credential))).toBe(true)
+  expect(csv.includes(`HIDDEN-${suffix}`) || csv.includes('STAFFMARK')).toBe(false)
+  const current = await page.request.get(directoryUrl)
+  expect(current.ok()).toBe(true)
+  const directory = (await current.json()).data
+  const studentCount = directory.members.filter((member: { role: string }) => member.role === 'student').length
+  expect(studentCount).toBe(before + 2)
+  for (const [, name, className] of students) {
+    const added = directory.classes.find((item: { display_name: string }) => item.display_name === className)
+    expect(added).toMatchObject({ active_student_count: 1 })
+    const member = directory.members.find((item: { display_name: string }) => item.display_name === name)
+    expect(member.class_refs).toContain(added.class_ref)
+  }
+  const checked = await ask(page, '现在学校总共有多少学生账号？请重新查询', '发送任务', false)
+  expect(checked.find((event) => event.view?.kind === 'school_student_counts')?.view).toMatchObject({ total: studentCount })
+  const history = await page.request.get(origin + '/api/v1/workspace-agent/conversation')
+  expect(history.ok()).toBe(true)
+  const serialized = await history.text()
+  expect(serialized).not.toMatch(privateData)
+  expect(credentials.some((item) => serialized.includes(item.credential) || serialized.includes(item.login_name))).toBe(false)
+})
+
 test('an administrator confirms a private XLSX staff roster, downloads credentials and rechecks the live state', async ({ page }) => {
   test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
   test.setTimeout(210_000)
@@ -1934,12 +2048,13 @@ test('an administrator confirms a private XLSX staff roster, downloads credentia
     [staffRef + '-P', '合成名单心理教师', 'psychological_specialist', ''],
   ]
   const rosterWorkbook = workbook([
-    { name: '教职工名单', rows: [
+    { name: '普通教师表', rows: [
       ['# psynova_staff_roster_template_v1'],
       ['employee_ref', 'display_name', 'role', 'class_refs'],
-      ...rows,
+      rows[0],
     ] },
     { name: '补充备注', rows: [['PRIVATE-SYNTHETIC-NOTE'], ['不属于导入名单的备注']] },
+    { name: '心理教师表', rows: [['employee_ref', 'display_name', 'role', 'class_refs'], rows[1]] },
   ])
   const importWrites: string[] = []
   page.on('request', (request) => {
@@ -1956,8 +2071,13 @@ test('an administrator confirms a private XLSX staff roster, downloads credentia
   const request = await outbound
   expect(request.postDataJSON().attachment).toBe('staff_roster')
   expect(request.postData()?.includes(staffRef)).toBe(false)
-  expect(request.postData()).not.toMatch(/synthetic-staff-roster|合成名单教师|employee_ref|PRIVATE-SYNTHETIC-NOTE/)
+  expect(request.postData()).not.toMatch(/synthetic-staff-roster|合成名单教师|employee_ref|PRIVATE-SYNTHETIC-NOTE|普通教师表|心理教师表/)
   expect(prepared.some((event) => event.view?.kind === 'staff_roster_import')).toBe(true)
+  const worksheets = page.getByRole('group', { name: '选择要导入的工作表' })
+  await expect(worksheets.getByRole('checkbox')).toHaveCount(2)
+  await worksheets.getByRole('checkbox', { name: /普通教师表/ }).check()
+  await worksheets.getByRole('checkbox', { name: /心理教师表/ }).check()
+  await worksheets.getByRole('button', { name: '预览所选工作表' }).click()
   const preview = page.getByRole('table', { name: '教职工名单预览' })
   await expect(preview.getByText(rows[0][1], { exact: true })).toBeVisible()
   await expect(preview.getByText(rows[1][1], { exact: true })).toBeVisible()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /* global AbortController, DragEvent, Event, File, HTMLInputElement, HTMLTextAreaElement, KeyboardEvent, TextDecoder, URL */
-import { computed, nextTick, onUnmounted, ref, watch, type Component } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUp, ArrowUpRight, BookOpen, CalendarDays, CalendarHeart, ChartNoAxesCombined, ChevronRight, ClipboardCheck, ClipboardList, FileCheck2, FileUp, FolderOpen, HeartHandshake, Inbox, Layers, MessagesSquare, Network, Paperclip, Plus, Send, Server, ShieldCheck, Sparkles, Square, UsersRound } from '@lucide/vue'
 import AppButton from '@/components/app/AppButton.vue'
@@ -16,7 +16,7 @@ import WorkspaceConversation from '@/components/workspace/WorkspaceConversation.
 import WorkspaceTablePreview from '@/components/workspace/WorkspaceTablePreview.vue'
 import WorkspaceFormulaRegion from '@/components/workspace/WorkspaceFormulaRegion.vue'
 import { WORKBOOK_INVALID, type LocalWorkspaceSheet, type WorkspaceTableSummary } from '@/services/workspace-table'
-import { identifyRosterFile, type RosterAttachment } from '@/services/school-roster-file'
+import { identifyCsvRoster, readRosterWorksheets, type RosterAttachment, type RosterKind, type RosterWorksheet } from '@/services/school-roster-file'
 import type { WorkspaceChartPreview } from '@/services/workspace-image-text'
 import { hasFormulaRegion, type FormulaRegion } from '@/services/workspace-formula-region'
 
@@ -130,7 +130,8 @@ const chatSending = ref(false)
 const researchMode = computed(() => route.query.mode === 'research')
 const workspaceAgent = ref<InstanceType<typeof WorkspaceConversation>>()
 const agentBusy = ref(false)
-const roster = ref<RosterAttachment>()
+const roster = shallowRef<RosterAttachment>()
+const mixedRoster = shallowRef<{ file: File; worksheets: RosterWorksheet[] }>()
 const catFile = ref<File>()
 const catCsvConfirmed = ref(false)
 const catFileIsCsv = computed(() => Boolean(catFile.value && /\.csv$/i.test(catFile.value.name)))
@@ -222,6 +223,7 @@ watch(workspaceScope, () => {
   tablePreview.value = undefined
   tableSummary.value = undefined
   roster.value = undefined
+  mixedRoster.value = undefined
   catFile.value = undefined
   catCsvConfirmed.value = false
   agentBusy.value = false
@@ -236,6 +238,7 @@ watch(workspaceScope, () => {
 watch(agentMode, (enabled) => {
   if (enabled) return
   cancelAttachmentRead()
+  mixedRoster.value = undefined
   tablePreview.value = undefined
   tableSummary.value = undefined
   if (attachment.value?.image || attachment.value?.document) {
@@ -283,7 +286,8 @@ async function run() {
   const text = command.value.trim()
   if (agentMode.value) {
     const replacesRunId = workspaceAgent.value?.revisionRunId
-    if (!text || (agentBusy.value && !replacesRunId) || attachmentReading.value || (catFileIsCsv.value && !catCsvConfirmed.value)) return
+    if (!text || (agentBusy.value && !replacesRunId) || attachmentReading.value || mixedRoster.value
+      || (catFileIsCsv.value && !catCsvConfirmed.value)) return
     await workspaceAgent.value?.submit(text, replacesRunId)
     return
   }
@@ -348,6 +352,7 @@ async function openAttachment(file: File) {
   attachmentError.value = ''
   tablePreview.value = undefined
   tableSummary.value = undefined
+  mixedRoster.value = undefined
   if (agentMode.value) {
     if (role.value === 'school_admin' && /\.(csv|xlsx)$/i.test(file.name)) {
       await selectRoster(file)
@@ -531,17 +536,41 @@ async function selectRoster(file: File) {
   attachmentRequest = request
   attachmentReading.value = 'roster'
   try {
-    const kind = await identifyRosterFile(file, request.signal)
-    if (request.signal.aborted) return
-    roster.value = { file, kind }
-    if (!command.value.trim()) command.value = kind === 'staff_roster'
-      ? '帮我核对这份教职工名单，准备导入并生成初始凭据'
-      : '帮我检查这份学生名单，准备导入、分班和生成初始账号'
+    if (/\.xlsx$/i.test(file.name)) {
+      const worksheets = await readRosterWorksheets(file, request.signal)
+      if (request.signal.aborted) return
+      if (!worksheets.length) throw new Error('未找到符合学生或教职工模板的可见工作表')
+      const kind = worksheets[0]!.kind
+      if (worksheets.some((sheet) => sheet.kind !== kind)) mixedRoster.value = { file, worksheets }
+      else attachRoster(file, kind, worksheets)
+    } else {
+      const kind = await identifyCsvRoster(file, request.signal)
+      if (!request.signal.aborted) attachRoster(file, kind)
+    }
   } catch (error) {
     if (!request.signal.aborted) attachmentError.value = error instanceof Error ? error.message : '未能读取名单'
   } finally {
     if (attachmentRequest === request) attachmentReading.value = false
   }
+}
+
+const rosterCommands: Record<RosterKind, string> = {
+  staff_roster: '帮我核对这份教职工名单，准备导入并生成初始凭据',
+  student_roster: '帮我检查这份学生名单，准备导入、分班和生成初始账号',
+}
+
+function attachRoster(file: File, kind: RosterKind, worksheets?: RosterWorksheet[]) {
+  roster.value = { file, kind, worksheets }
+  if (!command.value.trim() || Object.values(rosterCommands).includes(command.value.trim())) {
+    command.value = rosterCommands[kind]
+  }
+}
+
+function selectMixedRoster(kind: RosterKind) {
+  const selected = mixedRoster.value
+  if (!selected) return
+  mixedRoster.value = undefined
+  attachRoster(selected.file, kind, selected.worksheets.filter((sheet) => sheet.kind === kind))
 }
 
 function selectCatBank(file: File) {
@@ -792,6 +821,15 @@ function dateLabel(value: string) {
         <AppButton v-for="example in suggestedCommands" :key="example" variant="secondary" :disabled="running || confirming" @click="useExample(example)">
           {{ example.trim() }}
         </AppButton>
+      </div>
+    </AppDialog>
+    <AppDialog
+      :open="Boolean(mixedRoster)" title="选择名单类型" description="这份 Excel 同时含有学生和教职工工作表，请选择本次要导入的名单"
+      @update:open="(open) => { if (!open) mixedRoster = undefined }"
+    >
+      <div class="workspace-agent__examples">
+        <AppButton variant="secondary" @click="selectMixedRoster('student_roster')">学生名单</AppButton>
+        <AppButton variant="secondary" @click="selectMixedRoster('staff_roster')">教职工名单</AppButton>
       </div>
     </AppDialog>
     <WorkspaceTablePreview v-if="tablePreview" :name="tablePreview.name" :sheets="tablePreview.sheets" @close="tablePreview = undefined" @confirm="confirmTable" />

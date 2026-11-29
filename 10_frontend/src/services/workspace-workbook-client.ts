@@ -37,6 +37,6 @@ export async function readWorkspaceXlsx(file: File, signal: AbortSignal) {
 
 export async function readRosterXlsx(file: File, signal: AbortSignal) {
   const result = await readInWorkbookWorker(file, 'roster', signal)
-  if ('records' in result) return result.records
+  if ('rosterSheets' in result) return result.rosterSheets
   throw new Error('error' in result ? result.error : WORKBOOK_INVALID)
 }

@@ -933,7 +933,7 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
     </AppCard>
     <AppCard v-if="panel" class="agent-thread__card">
       <header class="agent-thread__inline"><strong>{{ panelLabels[panel] }}</strong><AppButton variant="quiet" :disabled="rosterWorkbench?.busy" @click="openPanel()">收起工作台</AppButton></header>
-      <Roster v-if="panel === 'roster' || panel === 'staff'" :key="panel" ref="rosterWorkbench" :embedded-section="panel" :initial-roster-file="roster?.kind === (panel === 'staff' ? 'staff_roster' : 'student_roster') ? roster.file : undefined" />
+      <Roster v-if="panel === 'roster' || panel === 'staff'" :key="panel" ref="rosterWorkbench" :embedded-section="panel" :expected-scope="scope" :initial-roster-attachment="roster?.kind === (panel === 'staff' ? 'staff_roster' : 'student_roster') ? roster : undefined" />
       <component :is="panels.feedback" v-else-if="panel === 'feedback'" :key="feedbackTaskRef || feedbackRef || 'feedback'" embedded :initial-feedback-ref="feedbackRef" :initial-task-ref="feedbackTaskRef" @support="openPanel('support')" />
       <component :is="panels.review" v-else-if="panel === 'review'" :key="reviewTaskRef || 'review'" :initial-task-ref="reviewTaskRef" />
       <template v-else-if="panel === 'library'">

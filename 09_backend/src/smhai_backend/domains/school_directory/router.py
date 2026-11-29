@@ -16,6 +16,7 @@ from smhai_backend.domains.auth.dependencies import (
     CsrfActor,
     CurrentActor,
 )
+from smhai_backend.domains.workspace_agent import check_workspace_scope
 
 from .schemas import (
     AccountActivationRequest,
@@ -74,6 +75,7 @@ def _import_responses():
     responses=_responses(ErrorCode.AUTH_SESSION_EXPIRED, ErrorCode.FORBIDDEN),
 )
 async def get_directory(request: Request, actor: CurrentActor):
+    await check_workspace_scope(request, actor)
     result = await request.app.state.container.school_directory.get_directory(actor)
     return JSONResponse(_envelope(request, SchoolDirectoryDto.model_validate(result)))
 
@@ -219,6 +221,7 @@ async def import_accounts(request: Request, payload: AccountBatchRequest, actor:
     responses=_responses(ErrorCode.AUTH_SESSION_EXPIRED, ErrorCode.FORBIDDEN),
 )
 async def preview_roster(request: Request, payload: SchoolRosterImportRequest, actor: CurrentActor):
+    await check_workspace_scope(request, actor)
     result = await request.app.state.container.school_directory.preview_roster_import(
         actor, payload.rows, source_sha256=payload.source_sha256,
         auto_create_classes=payload.auto_create_classes,
@@ -236,6 +239,7 @@ async def preview_roster(request: Request, payload: SchoolRosterImportRequest, a
     responses=_roster_import_responses(),
 )
 async def import_roster(request: Request, payload: SchoolRosterImportRequest, actor: CsrfActor):
+    await check_workspace_scope(request, actor)
     key = request_key(request)
     if key is None:
         from smhai_backend.core.errors import error
@@ -269,6 +273,7 @@ async def import_roster(request: Request, payload: SchoolRosterImportRequest, ac
     ),
 )
 async def get_roster_import(request: Request, run_ref: str, actor: CurrentActor):
+    await check_workspace_scope(request, actor)
     result = await request.app.state.container.school_directory.get_roster_import(
         actor, run_ref
     )
@@ -306,6 +311,7 @@ async def issue_initial_credentials(
     payload: InitialCredentialIssueRequest,
     actor: CsrfActor,
 ):
+    await check_workspace_scope(request, actor)
     result = await request.app.state.container.school_directory.issue_initial_credentials(
         actor,
         payload.user_ids,
