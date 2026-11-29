@@ -59,6 +59,7 @@ export type CatDraft = {
   kind: 'cat_draft'
   draft_ref: string
   state: 'PREVIEW' | 'SAVED' | 'APPROVED' | 'PUBLISHED'
+  schedule_revision?: number
   plan_name: string
   class_designation: string
   opens_at: string
@@ -67,6 +68,17 @@ export type CatDraft = {
   item_count: number
   min_items: number
   max_items: number
+}
+type CatSchedule = Pick<CatDraft, 'class_designation' | 'opens_at' | 'due_at'>
+export type CatSchedulePreview = {
+  kind: 'cat_schedule_preview'
+  preview_ref: string
+  draft_ref: string
+  plan_name: string
+  schedule_revision: number
+  before: CatSchedule
+  proposed: CatSchedule
+  status?: 'pending' | 'confirmed' | 'stale'
 }
 export type WorkspaceAgentView =
   | {
@@ -88,6 +100,7 @@ export type WorkspaceAgentView =
   | { kind: 'preview_class'; class_ref: string; token: string }
   | TaskPublicationPreview
   | CatDraft
+  | CatSchedulePreview
   | { kind: 'cat_inspection'; item_count: number; dimension_count: number; attachment_has_config: boolean }
   | { kind: 'cat_drafts' | 'cat_handoffs'; drafts: CatDraft[] }
   | ({ kind: 'teacher_referral' } & TeacherReferral)
@@ -247,9 +260,17 @@ export async function readWorkspaceFeedbackGuide(
   return data
 }
 
-export async function updateWorkspaceCat(draftRef: string, action: 'save' | 'approve', expectedScope: string) {
+export async function updateWorkspaceCat(draft: CatDraft, action: 'save' | 'approve', expectedScope: string) {
   const response = await realApiProvider.requestWorkspaceConversation(
-    action === 'save' ? 'save-cat-draft' : 'approve-cat-draft', { draft_ref: draftRef }, undefined, { expectedScope },
+    action === 'save' ? 'save-cat-draft' : 'approve-cat-draft',
+    { draft_ref: draft.draft_ref, schedule_revision: draft.schedule_revision ?? 0 }, undefined, { expectedScope },
+  )
+  return (await response.json()).data as CatDraft
+}
+
+export async function confirmWorkspaceCatSchedule(runId: string, previewRef: string, expectedScope: string) {
+  const response = await realApiProvider.requestWorkspaceConversation(
+    'confirm-cat-schedule', { run_id: runId, preview_ref: previewRef }, undefined, { expectedScope },
   )
   return (await response.json()).data as CatDraft
 }

@@ -131,7 +131,10 @@ for a plan. Ask for the intended class or deadline if missing. Only a specialist
 saving and separately approve synthetic eligibility. An administrator can list approved CAT
 handoffs and preview publication. Never use the default assessment tool for a CAT handoff.
 If the CAT attachment tools are unavailable, ask the specialist to select a file in the
-conversation or attach it. Use list_cat_drafts to check saved drafts.
+conversation or attach it. To change the class or timing of a saved, unapproved draft, use
+list_cat_drafts to find the plan, then preview_cat_schedule_change with only the requested
+changes. Do not ask for the attachment again for scheduling. Ask for clarification if there
+are multiple possible drafts. Only an explicitly confirmed schedule can be used for approval.
 CAT source documents remain on the school server. The independent CAT workbench is available
 for simulations."""
 
@@ -725,14 +728,7 @@ async def conversation(
     if events is not None and actor.role == SPECIALIST:
         if any("_cat_attachment_ref" in event for event in events):
             attachments = history.cat.available_attachments(owner)
-        current, _ = cat_workflow.drafts(request, actor)
-        drafts = {draft["draft_ref"]: draft for draft in current["drafts"]}
-        for event in events:
-            view = event.get("view", {})
-            if view.get("kind") == "cat_draft" and view["draft_ref"] in drafts:
-                event["view"] = drafts[view["draft_ref"]]
-            elif view.get("kind") == "cat_drafts":
-                view["drafts"] = [drafts.get(row["draft_ref"], row) for row in view["drafts"]]
+        cat_workflow.refresh_draft_views(request, actor, events)
     elif events is not None and actor.role == ADMIN:
         handoffs = [
             draft
@@ -958,7 +954,22 @@ async def save_cat(request: Request, payload: cat_workflow.CatDraftAction, actor
 async def approve_cat(request: Request, payload: cat_workflow.CatDraftAction, actor: CsrfActor):
     _history(request, actor)
     request.app.state.container.rate_limiter.check("support", actor.user_id)
-    return {"data": await cat_workflow.approve(request, actor, payload.draft_ref)}
+    return {"data": await cat_workflow.approve(
+        request, actor, payload.draft_ref, payload.schedule_revision,
+    )}
+
+
+@router.post("/confirm-cat-schedule")
+async def confirm_cat_schedule(
+    request: Request, payload: cat_workflow.CatScheduleConfirmation, actor: CsrfActor
+):
+    _history(request, actor)
+    request.app.state.container.rate_limiter.check("support", actor.user_id)
+    result = await cat_workflow.confirm_schedule(request, actor, payload)
+    log.info(
+        "workspace_agent_cat_schedule_updated", trace_id=current_request_context(request).trace_id,
+    )
+    return {"data": result}
 
 
 @router.post("/preview-cat-handoff")

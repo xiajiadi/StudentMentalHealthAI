@@ -1472,7 +1472,7 @@ export class RealApiProvider implements FrontendApi {
 
   async requestWorkspaceConversation(
     operation: 'history' | 'turn' | 'cancel' | 'reset' | 'confirm-publication' | 'cat-attachment'
-      | 'save-cat-draft' | 'approve-cat-draft' | 'preview-cat-handoff'
+      | 'save-cat-draft' | 'approve-cat-draft' | 'preview-cat-handoff' | 'confirm-cat-schedule'
       | 'document-preview/pdf' | 'document-preview/docx' | 'document-preview/pptx'
       | 'formula-preview' | `task-feedback/${string}`
       | `feedback-guide/${string}` | `feedback-measurement/${string}`,

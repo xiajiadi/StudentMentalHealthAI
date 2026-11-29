@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from asyncio import Lock
 from contextlib import closing
 from time import time
 from uuid import uuid4
@@ -17,6 +18,7 @@ _PREVIEW_LIFETIME = 7 * 24 * 3600
 class WorkspaceCatStore:
     def __init__(self, path: str):
         self.path = path
+        self._draft_locks = tuple(Lock() for _ in range(32))
         with closing(self.connect()) as db, db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS workspace_cat_attachment (
@@ -37,6 +39,10 @@ class WorkspaceCatStore:
         db = sqlite3.connect(self.path, timeout=2)
         db.execute("PRAGMA secure_delete=ON")
         return db
+
+    def draft_lock(self, ref: str) -> Lock:
+        # The workspace runs in one process. Keep approval and schedule edits ordered per draft.
+        return self._draft_locks[int(ref[:2], 16) % len(self._draft_locks)]
 
     def upload(self, owner: str, document: dict) -> str:
         ref = uuid4().hex
@@ -153,11 +159,23 @@ class WorkspaceCatStore:
             ).fetchall()
         return {row[0] for row in rows}
 
-    def specialist_drafts(self, owner: str):
+    def specialist_drafts(
+        self, owner: str, refs: set[str] | None = None, *, plan_name: str | None = None
+    ):
+        if refs is not None and not refs:
+            return []
         with closing(self.connect()) as db:
-            rows = db.execute(
-                """SELECT ref, state, data FROM workspace_cat_draft WHERE owner=?
-                   AND (state!='PREVIEW' OR created>?) ORDER BY created DESC LIMIT 10""",
-                (owner, time() - _PREVIEW_LIFETIME),
-            ).fetchall()
-        return [(ref, state, json.loads(data)) for ref, state, data in rows]
+            query = """SELECT ref, state, data FROM workspace_cat_draft WHERE owner=?
+                       AND (state!='PREVIEW' OR created>?)"""
+            params = (owner, time() - _PREVIEW_LIFETIME)
+            if plan_name is not None:
+                query += " AND json_extract(data, '$.plan_name') = ? COLLATE NOCASE"
+                params = (*params, plan_name)
+            if refs is None:
+                rows = db.execute(query + " ORDER BY created DESC, ref LIMIT 10", params)
+            else:
+                rows = db.execute(
+                    query + " AND ref IN (SELECT value FROM json_each(?))",
+                    (*params, json.dumps(sorted(refs))),
+                )
+            return [(ref, state, json.loads(data)) for ref, state, data in rows]

@@ -296,8 +296,20 @@ TOOLS = {
     ),
     "list_cat_drafts": Tool(
         "查找我的 CAT 草案",
-        "Resume a CAT handoff and check its real status after a specialist approval.",
+        "Find the specialist's CAT drafts and check their current state. For a named plan, "
+        "pass its exact plan_name. If several drafts could match, use the result card to "
+        "ask which plan to use. Only a SAVED draft can be rescheduled.",
         (SPECIALIST,),
+        cat_workflow.CatDraftSearch,
+    ),
+    "preview_cat_schedule_change": Tool(
+        "准备 CAT 草案排期修改",
+        "Prepare a schedule change for a SAVED draft, using its draft_ref after looking up "
+        "the plan. Pass only requested changes to class_designation, opens_at or due_at. "
+        "Dates require an explicit timezone. This does not change the bank, plan or school "
+        "records. The specialist must review and confirm the proposed schedule in the card.",
+        (SPECIALIST,),
+        cat_workflow.CatScheduleChange,
     ),
     "list_cat_handoffs": Tool(
         "查找已批准的 CAT 任务交接",
@@ -636,8 +648,12 @@ async def execute_tool(
         and isinstance(arguments, cat_workflow.CatDraftProposal)
     ):
         return await cat_workflow.prepare(request, actor, arguments, cat_attachment_ref)
-    if name == "list_cat_drafts":
-        return cat_workflow.drafts(request, actor)
+    if name == "list_cat_drafts" and isinstance(arguments, cat_workflow.CatDraftSearch):
+        return cat_workflow.drafts(request, actor, arguments.plan_name)
+    if name == "preview_cat_schedule_change" and isinstance(
+        arguments, cat_workflow.CatScheduleChange,
+    ):
+        return cat_workflow.preview_schedule(request, actor, arguments)
     if name == "list_cat_handoffs":
         return cat_workflow.handoffs(request, actor)
     if name == "preview_cat_publication" and isinstance(

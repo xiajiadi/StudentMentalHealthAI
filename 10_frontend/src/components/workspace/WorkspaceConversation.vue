@@ -18,9 +18,9 @@ import {
 } from '@/services/school-operations-display'
 import type { WorkspaceTableSummary } from '@/services/workspace-table'
 import {
-  cancelWorkspaceTurn, confirmWorkspacePublication, loadWorkspaceConversation, resetWorkspaceConversation,
+  cancelWorkspaceTurn, confirmWorkspaceCatSchedule, confirmWorkspacePublication, loadWorkspaceConversation, resetWorkspaceConversation,
   previewWorkspaceCatHandoff, runWorkspaceAgent, sendWorkspaceTurn, updateWorkspaceCat,
-  uploadWorkspaceCat, type CatDraft, type TaskPublicationPreview, type WorkflowPanel, type WorkspaceEvent,
+  uploadWorkspaceCat, type CatDraft, type CatSchedulePreview, type TaskPublicationPreview, type WorkflowPanel, type WorkspaceEvent,
 } from '@/services/workspace-agent'
 
 const props = defineProps<{
@@ -130,6 +130,7 @@ const pendingPublication = ref<TaskPublicationPreview & { runId: string; catDraf
 const publicationBusy = ref(false)
 const publishedTokens = ref(new Set<string>())
 const catReceipts = ref(new Map<string, CatDraft>())
+const catScheduleReceipts = ref(new Set<string>())
 const pendingCat = ref<{ draft: CatDraft; action: 'save' | 'approve' }>()
 const catBusy = ref(false)
 const lastText = ref('')
@@ -198,6 +199,8 @@ function historyFailure(cause: unknown, fallback: string, scopeOnly = false) {
     selectedCatRun.value = undefined
     uploadedCat = undefined
     pendingClass.value = pendingPublication.value = pendingCat.value = undefined
+    catReceipts.value.clear()
+    catScheduleReceipts.value.clear()
     activeRun.value = undefined
     stopping.value = false
     lastText.value = lastSentRun.value = ''
@@ -223,7 +226,10 @@ async function refresh(incremental = false) {
   }
   scopeBlocked.value = false
   historyVersion = previous.revision
-  if (previous.events) events.value = previous.events
+  if (previous.events) {
+    events.value = previous.events
+    if (!incremental) catReceipts.value.clear()
+  }
   activeRun.value = previous.active_run_id ?? undefined
   if (!activeRun.value) {
     stopping.value = false
@@ -563,11 +569,40 @@ async function confirmCat() {
   catBusy.value = true
   message.value = ''
   try {
-    const receipt = await updateWorkspaceCat(pending.draft.draft_ref, pending.action, props.scope)
+    const receipt = await updateWorkspaceCat(pending.draft, pending.action, props.scope)
     catReceipts.value.set(receipt.draft_ref, receipt)
     pendingCat.value = undefined
   } catch (cause) {
+    if (cause instanceof RealApiError && cause.code.toLowerCase() === 'workflow_conflict') {
+      pendingCat.value = undefined
+      await refresh().catch(() => undefined)
+    }
     historyFailure(cause, '暂时无法确认操作结果。可重试或重新查询草案状态', true)
+  } finally {
+    catBusy.value = false
+  }
+}
+
+function catScheduleStale(preview: CatSchedulePreview) {
+  const receipt = catReceipts.value.get(preview.draft_ref)
+  return preview.status === 'stale' || Boolean(receipt && (
+    receipt.state !== 'SAVED' || (receipt.schedule_revision ?? 0) !== preview.schedule_revision
+  ))
+}
+
+async function confirmCatSchedule(runId: string, previewRef: string) {
+  if (catBusy.value || scopeBlocked.value || inactivePreviewRuns.value.has(runId)) return
+  catBusy.value = true
+  message.value = ''
+  try {
+    const receipt = await confirmWorkspaceCatSchedule(runId, previewRef, props.scope)
+    catReceipts.value.set(receipt.draft_ref, receipt)
+    catScheduleReceipts.value.add(previewRef)
+  } catch (cause) {
+    if (cause instanceof RealApiError && cause.code.toLowerCase() === 'workflow_conflict') {
+      await refresh().catch(() => undefined)
+    }
+    historyFailure(cause, '暂时无法更新排期，请核对草案当前状态', true)
   } finally {
     catBusy.value = false
   }
@@ -749,6 +784,22 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
             <p>{{ event.view.item_count }} 道题 · {{ event.view.dimension_count }} 个维度 · {{ event.view.attachment_has_config ? '包含方案配置' : '可选学校合成工程模板' }}</p>
           </div>
           <WorkspaceCatDraft v-else-if="event.view.kind === 'cat_draft'" :draft="catReceipts.get(event.view.draft_ref) || event.view" :administrator="false" :busy="catBusy" @action="(draft, action) => handleCat(draft, action, event.run_id)" />
+          <section v-else-if="event.view.kind === 'cat_schedule_preview'" class="agent-thread__cat-schedule" aria-label="CAT 排期修改">
+            <strong>{{ event.view.plan_name }}</strong>
+            <div>
+              <strong>原排期</strong>
+              <span>{{ event.view.before.class_designation }}</span>
+              <small>开放 {{ operationsTime.format(new Date(event.view.before.opens_at)) }} · 截止 {{ operationsTime.format(new Date(event.view.before.due_at)) }}</small>
+            </div>
+            <div>
+              <strong>拟更新排期</strong>
+              <span>{{ event.view.proposed.class_designation }}</span>
+              <small>开放 {{ operationsTime.format(new Date(event.view.proposed.opens_at)) }} · 截止 {{ operationsTime.format(new Date(event.view.proposed.due_at)) }}</small>
+            </div>
+            <small v-if="event.view.status === 'confirmed' || catScheduleReceipts.has(event.view.preview_ref)">已更新排期</small>
+            <small v-else-if="inactivePreviewRuns.has(event.run_id) || catScheduleStale(event.view)">排期预览已失效，请重新核对草案</small>
+            <AppButton v-else variant="secondary" :loading="catBusy" @click="confirmCatSchedule(event.run_id, event.view.preview_ref)">确认更新排期</AppButton>
+          </section>
           <div v-else-if="event.view.kind === 'cat_drafts' || event.view.kind === 'cat_handoffs'">
             <p v-if="!event.view.drafts.length">当前没有可查看的 CAT 草案</p>
             <WorkspaceCatDraft v-for="draft in event.view.drafts" :key="draft.draft_ref" :draft="catReceipts.get(draft.draft_ref) || draft" :administrator="event.view.kind === 'cat_handoffs'" :busy="catBusy || (event.view.kind === 'cat_handoffs' && inactivePreviewRuns.has(event.run_id))" @action="(draft, action) => handleCat(draft, action, event.run_id)" />
@@ -913,6 +964,7 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
   </AppDialog>
   <AppDialog :open="Boolean(pendingCat)" :title="pendingCat?.action === 'approve' ? '批准合成施测并交接' : '确认保存 CAT 草案'" @update:open="(open) => { if (!open && !catBusy) pendingCat = undefined }">
     <p v-if="pendingCat">{{ pendingCat.draft.plan_name }} · {{ pendingCat.draft.class_designation }}</p>
+    <p v-if="pendingCat">开放 {{ operationsTime.format(new Date(pendingCat.draft.opens_at)) }} · 截止 {{ operationsTime.format(new Date(pendingCat.draft.due_at)) }}（北京时间）</p>
     <p v-if="pendingCat?.action === 'approve'">本次批准限合成工程施测。班级和时间由学校管理员核对并发布</p>
     <p v-else>将保存题库和方案的首版。保存后可以审阅合成施测资格</p>
     <div class="agent-thread__inline"><AppButton variant="secondary" :disabled="catBusy" @click="pendingCat = undefined">返回</AppButton><AppButton :loading="catBusy" @click="confirmCat">{{ pendingCat?.action === 'approve' ? '确认批准并交接' : '确认保存' }}</AppButton></div>
@@ -930,6 +982,9 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
 .agent-thread__answer, .agent-thread__card { display: grid; gap: 8px; padding: 14px; min-width: 0; }
 .agent-thread__receipt { display: flex; align-items: center; gap: 6px; color: var(--color-primary-active); }
 .agent-thread__card > button { justify-self: start; }
+.agent-thread__cat-schedule { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.agent-thread__cat-schedule > div { display: grid; gap: 4px; }
+.agent-thread__cat-schedule > button { justify-self: start; }
 .agent-thread__review-result { display: grid; gap: 8px; min-width: 0; }
 .agent-thread__review-result > button { justify-self: start; }
 .agent-thread__rows { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }

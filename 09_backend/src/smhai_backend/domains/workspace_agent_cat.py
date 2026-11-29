@@ -9,6 +9,7 @@ import math
 import re
 from datetime import UTC, datetime
 from typing import Literal
+from uuid import uuid4
 
 from fastapi import Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -25,12 +26,14 @@ from smhai_backend.domains.cat_assets.schemas import (
 )
 from smhai_backend.domains.models import Actor, BackendRole
 
+from .workspace_agent import _ensure_run_preview
 from .workspace_agent_history import workspace_owner
 
 MAX_CAT_UPLOAD = 240 * 1024
 REF = r"^[a-f0-9]{32}$"
 _CSV_COLUMNS = {"id", "stem", "model", "a", "thresholds", "options"}
 _CSV_ID = re.compile(r"ITEM_[A-Za-z0-9_.-]{1,122}\Z")
+_SCHEDULE_FIELDS = ("class_designation", "opens_at", "due_at")
 
 
 class CatDraftProposal(BaseModel):
@@ -45,6 +48,26 @@ class CatDraftProposal(BaseModel):
 class CatDraftAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
     draft_ref: str = Field(pattern=REF)
+    schedule_revision: int = Field(default=0, ge=0)
+
+
+class CatDraftSearch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    plan_name: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+class CatScheduleChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    draft_ref: str = Field(pattern=REF)
+    class_designation: str | None = Field(default=None, min_length=1, max_length=128)
+    opens_at: AwareDatetime | None = None
+    due_at: AwareDatetime | None = None
+
+
+class CatScheduleConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    run_id: str = Field(pattern=REF)
+    preview_ref: str = Field(pattern=REF)
 
 
 class CatHandoffSelection(BaseModel):
@@ -229,6 +252,7 @@ def _draft_view(ref: str, state: str, data: dict) -> dict:
         "kind": "cat_draft",
         "draft_ref": ref,
         "state": state,
+        "schedule_revision": data.get("schedule_revision", 0),
         **{
             key: data[key]
             for key in (
@@ -343,11 +367,21 @@ async def save(request: Request, actor: Actor, draft_ref: str) -> dict:
     return _draft_view(draft_ref, state, data)
 
 
-async def approve(request: Request, actor: Actor, draft_ref: str) -> dict:
+async def approve(
+    request: Request, actor: Actor, draft_ref: str, schedule_revision: int = 0
+) -> dict:
     _specialist(actor)
+    store = _store(request)
+    async with store.draft_lock(draft_ref):
+        return await _approve(request, actor, draft_ref, schedule_revision)
+
+
+async def _approve(request: Request, actor: Actor, draft_ref: str, schedule_revision: int):
     store = _store(request)
     owner = workspace_owner(actor)
     state, data = store.draft(owner, draft_ref)
+    if data.get("schedule_revision", 0) != schedule_revision:
+        raise error(ErrorCode.WORKFLOW_CONFLICT, detail="CAT draft schedule changed")
     if state == "PREVIEW":
         raise error(ErrorCode.WORKFLOW_CONFLICT, detail="Save the CAT plan before approving")
     if state in {"APPROVED", "PUBLISHED"}:
@@ -374,9 +408,9 @@ async def approve(request: Request, actor: Actor, draft_ref: str) -> dict:
     return _draft_view(draft_ref, state, data)
 
 
-def drafts(request: Request, actor: Actor):
+def drafts(request: Request, actor: Actor, plan_name: str | None = None):
     _specialist(actor)
-    rows = _store(request).specialist_drafts(workspace_owner(actor))
+    rows = _store(request).specialist_drafts(workspace_owner(actor), plan_name=plan_name)
     return (
         {
             "kind": "cat_drafts",
@@ -384,6 +418,112 @@ def drafts(request: Request, actor: Actor):
         },
         {"drafts": [{"draft_ref": ref, "state": state} for ref, state, _ in rows]},
     )
+
+
+def _schedule(data: dict) -> dict:
+    return {key: data[key] for key in _SCHEDULE_FIELDS}
+
+
+def _check_schedule(data: dict) -> None:
+    opens = datetime.fromisoformat(data["opens_at"])
+    due = datetime.fromisoformat(data["due_at"])
+    if due <= max(opens, datetime.now(UTC)):
+        raise error(ErrorCode.VALIDATION_FAILED, detail="CAT deadline must follow opening")
+
+
+def preview_schedule(request: Request, actor: Actor, change: CatScheduleChange):
+    _specialist(actor)
+    state, data = _store(request).draft(workspace_owner(actor), change.draft_ref)
+    if state != "SAVED":
+        raise error(
+            ErrorCode.WORKFLOW_CONFLICT, detail="CAT schedule can be edited before approval"
+        )
+    before = _schedule(data)
+    updates = change.model_dump(mode="json", exclude_none=True, exclude={"draft_ref"})
+    proposed = {**before, **updates}
+    if proposed == before:
+        raise error(ErrorCode.VALIDATION_FAILED, detail="CAT schedule is unchanged")
+    _check_schedule(proposed)
+    return {
+        "kind": "cat_schedule_preview",
+        "preview_ref": uuid4().hex,
+        "draft_ref": change.draft_ref,
+        "plan_name": data["plan_name"],
+        "schedule_revision": data.get("schedule_revision", 0),
+        "before": before,
+        "proposed": proposed,
+    }, {"confirmation_required": True, "draft_ref": change.draft_ref}
+
+
+def _schedule_preview_status(view: dict, data: dict, state: str) -> str:
+    if data.get("schedule_preview") == view["preview_ref"]:
+        return "confirmed"
+    if state != "SAVED" or data.get("schedule_revision", 0) != view["schedule_revision"]:
+        return "stale"
+    return "pending"
+
+
+def refresh_draft_views(request: Request, actor: Actor, events: list[dict]) -> None:
+    views = [(event, event.get("view", {})) for event in events]
+    refs = set()
+    for _, view in views:
+        if view.get("kind") in {"cat_draft", "cat_schedule_preview"}:
+            refs.add(view["draft_ref"])
+        elif view.get("kind") == "cat_drafts":
+            refs.update(draft["draft_ref"] for draft in view["drafts"])
+    current = {
+        ref: (state, data) for ref, state, data in _store(request).specialist_drafts(
+            workspace_owner(actor), refs,
+        )
+    }
+    drafts_by_ref = {
+        ref: _draft_view(ref, state, data) for ref, (state, data) in current.items()
+    }
+    for event, view in views:
+        kind = view.get("kind")
+        if kind == "cat_draft":
+            event["view"] = drafts_by_ref.get(view["draft_ref"], view)
+        elif kind == "cat_drafts":
+            view["drafts"] = [
+                drafts_by_ref.get(draft["draft_ref"], draft) for draft in view["drafts"]
+            ]
+        elif kind == "cat_schedule_preview":
+            state, data = current.get(view["draft_ref"], ("MISSING", {}))
+            view["status"] = _schedule_preview_status(view, data, state)
+
+
+async def confirm_schedule(request: Request, actor: Actor, payload: CatScheduleConfirmation):
+    _specialist(actor)
+    history = request.app.state.workspace_history
+    owner = workspace_owner(actor)
+    events, _, _ = history.read(owner)
+    view = next((
+        event["view"] for event in events or []
+        if event["run_id"] == payload.run_id and event["type"] == "tool_result"
+        and event["view"].get("preview_ref") == payload.preview_ref
+        and event["view"]["kind"] == "cat_schedule_preview"
+    ), None)
+    conflict = error(ErrorCode.WORKFLOW_CONFLICT, detail="CAT schedule preview is inactive")
+    if view is None:
+        raise conflict
+    store = history.cat
+    ref = view["draft_ref"]
+    async with store.draft_lock(ref):
+        state, data = store.draft(owner, ref)
+        status = _schedule_preview_status(view, data, state)
+        if status == "confirmed":
+            return _draft_view(ref, state, data)
+        if status != "pending":
+            raise conflict
+        _ensure_run_preview(request, actor, payload.run_id)
+        _check_schedule(view["proposed"])
+        data.update(
+            **view["proposed"],
+            schedule_revision=view["schedule_revision"] + 1,
+            schedule_preview=payload.preview_ref,
+        )
+        state, data = store.advance(owner, ref, "SAVED", "SAVED", data)
+        return _draft_view(ref, state, data)
 
 
 def handoffs(request: Request, actor: Actor):

@@ -2530,6 +2530,88 @@ async def test_cat_file_plan_approval_and_school_publication(
     saved = await client.post(f"{base}/save-cat-draft", headers=headers, json=draft)
     assert saved.json()["data"]["state"] == "SAVED"
     assets.create_activation.assert_not_awaited()
+    if file_format == "csv":
+        # The revision checks represent a later specialist session.
+        app.state.container.rate_limiter.clear()
+        revised = due + timedelta(days=2)
+        model.side_effect = [
+            assistant_step(tool="list_cat_drafts", arguments='{"plan_name":"合成验收方案"}'),
+            assistant_step(tool="preview_cat_schedule_change", arguments=json.dumps({
+                "draft_ref": draft["draft_ref"], "due_at": revised.isoformat(),
+            })),
+            assistant_step(text="请核对排期"),
+        ]
+        result = await client.post(f"{base}/turn", headers=headers, json={
+            "text": "将已保存的合成验收方案推迟两天", "synthetic_only": True,
+        })
+        change = next(
+            row for line in result.text.splitlines() if (row := json.loads(line)).get(
+                "view", {},
+            ).get("kind") == "cat_schedule_preview"
+        )
+        view = change["view"]
+        assert datetime.fromisoformat(view["before"]["due_at"]) == due
+        assert datetime.fromisoformat(view["proposed"]["due_at"]) == revised
+        assert view["proposed"]["class_designation"] == view["before"]["class_designation"]
+        confirm_change = {"run_id": change["run_id"], "preview_ref": view["preview_ref"]}
+        assert (
+            await client.post(f"{base}/confirm-cat-schedule", headers=headers, json={
+                **confirm_change, "due_at": now.isoformat(),
+            })
+        ).status_code == 422
+        drafts_before = (await client.get(base)).json()["data"]["events"]
+        assert next(
+            row["view"]["status"] for row in drafts_before
+            if row.get("view", {}).get("kind") == "cat_schedule_preview"
+        ) == "pending"
+        revised += timedelta(days=1)
+        model.side_effect = [
+            assistant_step(tool="preview_cat_schedule_change", arguments=json.dumps({
+                "draft_ref": draft["draft_ref"], "due_at": revised.isoformat(),
+            })),
+            assistant_step(text="请核对更新后的排期"),
+        ]
+        replacement = await client.post(f"{base}/turn", headers=headers, json={
+            "text": "改为再推迟一天", "synthetic_only": True,
+            "replaces_run_id": change["run_id"],
+        })
+        assert (
+            await client.post(f"{base}/confirm-cat-schedule", headers=headers, json=confirm_change)
+        ).status_code == 409
+        current = next(
+            row for line in replacement.text.splitlines() if (row := json.loads(line)).get(
+                "view", {},
+            ).get("kind") == "cat_schedule_preview"
+        )
+        confirm_change = {
+            "run_id": current["run_id"], "preview_ref": current["view"]["preview_ref"],
+        }
+        await select(client, headers, "ADMIN")
+        assert (
+            await client.post(f"{base}/confirm-cat-schedule", headers=headers, json=confirm_change)
+        ).status_code == 403
+        await select(client, headers, "PSYCHOLOGICAL_SPECIALIST")
+        assets.create_activation.assert_not_awaited()
+        confirmed_change = await client.post(
+            f"{base}/confirm-cat-schedule", headers=headers, json=confirm_change,
+        )
+        assert confirmed_change.status_code == 200
+        updated = confirmed_change.json()["data"]
+        assert updated["draft_ref"] == draft["draft_ref"]
+        assert updated["schedule_revision"] == 1
+        assert datetime.fromisoformat(updated["due_at"]) == revised
+        replay = await client.post(
+            f"{base}/confirm-cat-schedule", headers=headers, json=confirm_change,
+        )
+        assert replay.json()["data"] == updated
+        assert (
+            await client.post(f"{base}/approve-cat-draft", headers=headers, json=draft)
+        ).status_code == 409
+        assets.create_activation.assert_not_awaited()
+        draft["schedule_revision"] = 1
+        due = revised
+        # Exercise approval and handoff outside the previous confirmation burst.
+        app.state.container.rate_limiter.clear()
     approved = await client.post(f"{base}/approve-cat-draft", headers=headers, json=draft)
     assert approved.json()["data"]["state"] == "APPROVED"
     assets.create_activation.assert_awaited_once()
@@ -2592,3 +2674,4 @@ async def test_cat_file_plan_approval_and_school_publication(
     replay = await client.post(f"{base}/save-cat-draft", headers=headers, json=draft)
     assert replay.json()["data"]["state"] == "PUBLISHED"
     assets.create_bank.assert_awaited_once()
+    assets.create_plan.assert_awaited_once()

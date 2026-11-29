@@ -2602,8 +2602,9 @@ test('a specialist reopens a private CAT upload and prepares a draft without upl
 test('a specialist approves a synthetic CAT plan and an administrator publishes it', async ({ page }) => {
   const className = process.env.PSYNOVA_AGENT_QA_CLASS
   const useCsv = process.env.PSYNOVA_AGENT_QA_CAT_CSV === '1'
+  const reschedule = process.env.PSYNOVA_AGENT_QA_CAT_RESCHEDULE === '1'
   test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1' || !className, 'Requires a dedicated synthetic class')
-  test.setTimeout(240_000)
+  test.setTimeout(reschedule ? 420_000 : 240_000)
   await signIn(page)
   await chooseRole(page, 'PSYCHOLOGICAL_SPECIALIST', '/specialist/workspace')
   const bank = new URL('../../01_cat-engine/fixtures/synthetic_item_bank.v1.json', import.meta.url)
@@ -2616,15 +2617,17 @@ test('a specialist approves a synthetic CAT plan and an administrator publishes 
   const plan = '合成工程验证' + Date.now().toString(36)
   const due = new Date(Date.now() + 7 * 24 * 60 * 60 * 1_000)
   due.setUTCHours(12, 0, 0, 0)
-  const dueDate = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'long' }).format(due)
+  const dateFormat = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'long' })
+  const dueDate = dateFormat.format(due)
+  let expectedDue = due
   const uploadField = page.locator('#workspace-agent-composer input[type="file"]')
   const csvMarker = '合成练习素材 CSVPRIVATEQA'
   const writes: string[] = []
+  if (useCsv || reschedule) page.on('request', (request) => {
+    if (request.method() === 'POST') writes.push(new URL(request.url()).pathname)
+  })
   if (useCsv) {
     await page.setViewportSize({ width: 390, height: 840 })
-    page.on('request', (request) => {
-      if (request.method() === 'POST') writes.push(new URL(request.url()).pathname)
-    })
     const csvField = (value: string | number) => '"' + String(value).replaceAll('"', '""') + '"'
     const chooseCsv = (invalid: boolean) => {
       const rows = source.map((item, index) => [
@@ -2688,6 +2691,33 @@ test('a specialist approves a synthetic CAT plan and an administrator publishes 
   await page.getByRole('button', { name: '确认保存', exact: true }).click()
   const saved = await (await saving).json()
   expect(saved.data).toMatchObject({ draft_ref: draft.draft_ref, state: 'SAVED' })
+  if (reschedule) {
+    expectedDue = new Date(due.getTime() + 2 * 24 * 60 * 60 * 1_000)
+    await page.reload()
+    const schedule = await ask(page, `把已保存的 ${plan} 的截止时间改到北京时间${dateFormat.format(expectedDue)}晚上八点。班级和开放时间沿用原排期，我先核对`, '发送任务')
+    expect(schedule.some((event) => event.view?.kind === 'cat_drafts')).toBe(true)
+    const preview = schedule.find((event) => event.view?.kind === 'cat_schedule_preview')?.view
+    expect(preview).toMatchObject({ draft_ref: draft.draft_ref, schedule_revision: 0 })
+    expect(new Date(preview.before.due_at).toISOString()).toBe(due.toISOString())
+    expect(new Date(preview.proposed.due_at).toISOString()).toBe(expectedDue.toISOString())
+    expect(preview.proposed.class_designation).toBe(preview.before.class_designation)
+    expect(preview.proposed.opens_at).toBe(preview.before.opens_at)
+    expect(writes.filter((path) => /confirm-cat-schedule|approve-cat-draft|confirm-publication/.test(path))).toEqual([])
+    expect(writes.filter((path) => path.endsWith('/cat-attachment'))).toHaveLength(useCsv ? 2 : 1)
+    const changeCard = page.getByRole('region', { name: 'CAT 排期修改' }).last()
+    await expect(changeCard).toContainText('拟更新排期')
+    await page.reload()
+    const changing = page.waitForResponse((response) => response.url().endsWith('/conversation/confirm-cat-schedule'))
+    await changeCard.getByRole('button', { name: '确认更新排期' }).click()
+    const response = await changing
+    expect(response.ok()).toBe(true)
+    const change = (await response.json()).data
+    expect(change).toMatchObject({ draft_ref: draft.draft_ref, state: 'SAVED', schedule_revision: 1 })
+    expect(new Date(change.due_at).toISOString()).toBe(expectedDue.toISOString())
+    expect(writes.filter((path) => path.endsWith('/save-cat-draft'))).toHaveLength(1)
+    await page.reload()
+    await expect(changeCard.getByText('已更新排期')).toBeVisible()
+  }
   await card.getByRole('button', { name: '审阅合成施测资格' }).click()
   const approving = page.waitForResponse((response) => response.url().endsWith('/conversation/approve-cat-draft'))
   await page.getByRole('button', { name: '确认批准并交接' }).click()
@@ -2728,7 +2758,7 @@ test('a specialist approves a synthetic CAT plan and an administrator publishes 
   const task = published.data
   expect(task).toMatchObject({ plan_name: plan, activation_ref: expect.stringMatching(/^CACT_/), plan_version_number: 1 })
   if (activationRef) expect(task.activation_ref).toBe(activationRef)
-  expect(new Date(task.due_at).toISOString()).toBe(due.toISOString())
+  expect(new Date(task.due_at).toISOString()).toBe(expectedDue.toISOString())
   const index = await page.request.get(origin + '/api/v1/school/admin/task-index')
   expect(index.ok()).toBe(true)
   expect((await index.json()).data).toContainEqual(expect.objectContaining({
