@@ -18,8 +18,8 @@ interface Turnstile {
     callback: (token: string) => void
     'expired-callback': () => void
     'error-callback': () => void
+    'timeout-callback': () => void
   }) => string
-  reset: (widgetId: string) => void
   remove: (widgetId: string) => void
 }
 
@@ -39,20 +39,22 @@ export function loadTurnstile(): Promise<Turnstile> {
   if (!turnstileLoader) {
     turnstileLoader = new Promise((resolve, reject) => {
       const script = document.createElement('script')
-      const fail = () => {
+      const finish = (client?: Turnstile) => {
+        window.clearTimeout(timer)
+        script.onload = script.onerror = null
+        if (client) {
+          resolve(client)
+          return
+        }
         script.remove()
         turnstileLoader = undefined
-        reject(new Error('人机验证暂时无法加载，请稍后重试。'))
+        reject(new Error('人机验证暂时无法加载'))
       }
-      const timer = window.setTimeout(fail, 12000)
+      const timer = window.setTimeout(() => finish(), 12000)
       script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
       script.async = true
-      script.onload = () => {
-        window.clearTimeout(timer)
-        if (turnstileWindow.turnstile) resolve(turnstileWindow.turnstile)
-        else fail()
-      }
-      script.onerror = () => { window.clearTimeout(timer); fail() }
+      script.onload = () => finish(turnstileWindow.turnstile)
+      script.onerror = () => finish()
       document.head.append(script)
     })
   }

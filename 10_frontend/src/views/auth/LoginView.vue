@@ -52,39 +52,68 @@ const demoAgreement = ref(false)
 const demoChallenge = ref<HTMLElement | null>(null)
 const demoToken = ref('')
 const demoChallengeError = ref('')
+const demoChallengeLoading = ref(false)
+const demoChallengeSlow = ref(false)
 const optionsRequest = new window.AbortController()
 let turnstile: Awaited<ReturnType<typeof loadTurnstile>> | undefined
 let widgetId: string | undefined
+let challengeAttempt = 0
+let challengeTimer: number | undefined
 
 const removeChallenge = () => {
-  if (widgetId !== undefined) turnstile?.remove(widgetId)
+  challengeAttempt++
+  window.clearTimeout(challengeTimer)
+  const previous = widgetId
   widgetId = undefined
   demoToken.value = ''
+  demoChallengeLoading.value = false
+  demoChallengeSlow.value = false
+  demoChallengeError.value = ''
+  if (previous !== undefined) turnstile?.remove(previous)
 }
 
 const mountChallenge = async () => {
-  demoChallengeError.value = ''
+  const root = demoChallenge.value
+  const options = publicDemoOptions.value
+  if (!root || !options || authMode.value !== 'demo') return
+  removeChallenge()
+  const attempt = challengeAttempt
+  const current = () => demoChallenge.value === root && challengeAttempt === attempt && authMode.value === 'demo'
+  const failed = (message: string) => {
+    if (!current()) return
+    window.clearTimeout(challengeTimer)
+    demoToken.value = ''
+    demoChallengeSlow.value = false
+    demoChallengeError.value = message
+  }
+  demoChallengeLoading.value = true
   try {
-    const root = demoChallenge.value
-    const options = publicDemoOptions.value
-    if (!root || !options) return
     const client = await loadTurnstile()
-    if (demoChallenge.value !== root || widgetId !== undefined) return
+    if (!current()) return
     turnstile = client
+    challengeTimer = window.setTimeout(() => {
+      if (current() && !demoToken.value) demoChallengeSlow.value = true
+    }, 20_000)
     widgetId = client.render(root, {
       sitekey: options.site_key,
       action: options.action,
       language: 'zh-cn',
       size: root.clientWidth < 300 ? 'compact' : 'flexible',
-      callback: (token) => { demoToken.value = token; demoChallengeError.value = '' },
-      'expired-callback': () => { demoToken.value = '' },
-      'error-callback': () => {
-        demoToken.value = ''
-        demoChallengeError.value = '人机验证暂时不可用，请重试。'
+      callback: (token) => {
+        if (!current()) return
+        window.clearTimeout(challengeTimer)
+        demoToken.value = token
+        demoChallengeSlow.value = false
+        demoChallengeError.value = ''
       },
+      'expired-callback': () => failed('验证已过期，请重新验证'),
+      'timeout-callback': () => failed('人机验证超时，请重新验证'),
+      'error-callback': () => failed('人机验证暂时不可用，请重试'),
     })
   } catch {
-    if (authMode.value === 'demo') demoChallengeError.value = '人机验证暂时无法加载，请重试。'
+    failed('人机验证暂时无法加载，请重试')
+  } finally {
+    if (current()) demoChallengeLoading.value = false
   }
 }
 
@@ -181,8 +210,7 @@ const submit = async () => {
       authNotice.value = '账号创建成功。请使用刚设置的密码登录。'
     } catch (error) {
       errorMessage.value = error instanceof Error ? error.message : '注册暂不可用，请稍后再试。'
-      demoToken.value = ''
-      if (widgetId !== undefined) turnstile?.reset(widgetId)
+      void mountChallenge()
     } finally { isLoading.value = false }
     return
   }
@@ -319,9 +347,12 @@ const submit = async () => {
             <label class="login-demo-consent"><input v-model="demoAgreement" type="checkbox" :disabled="isLoading"><span>我只使用合成数据，不填写真实学生信息。</span></label>
             <div ref="demoChallenge"></div>
             <p v-if="demoChallengeError" class="login-form__error" role="alert">{{ demoChallengeError }}</p>
-            <AppButton v-if="demoChallengeError" variant="quiet" size="sm" @click="removeChallenge(); mountChallenge()">重新加载验证</AppButton>
+            <p v-else class="login-demo-verification" role="status">
+              {{ demoToken ? '人机验证已完成' : demoChallengeLoading ? '正在加载人机验证' : demoChallengeSlow ? '验证耗时较长，可以继续等待或重新加载' : '请完成人机验证' }}
+            </p>
+            <AppButton v-if="demoChallengeError || demoChallengeSlow" variant="quiet" size="sm" :disabled="isLoading" @click="mountChallenge">重新加载验证</AppButton>
             <p v-if="errorMessage" class="login-form__error" role="alert">{{ errorMessage }}</p>
-            <AppButton class="login-submit" type="submit" size="md" block :loading="isLoading">{{ isLoading ? '正在创建体验账号…' : '创建体验账号' }}</AppButton>
+            <AppButton class="login-submit" type="submit" size="md" block :disabled="!demoToken || !demoAgreement" :loading="isLoading">{{ isLoading ? '正在创建体验账号…' : '创建体验账号' }}</AppButton>
             <AppButton class="login-mode-back" variant="quiet" size="sm" :disabled="isLoading" @click="returnToLogin"><ArrowLeft :size="15" aria-hidden="true" />返回登录</AppButton>
           </form>
           <form v-else-if="!pendingContext" class="login-form" novalidate @input="errorMessage = ''" @submit.prevent="submit">
@@ -523,6 +554,7 @@ const submit = async () => {
 .login-page--lifecycle .login-card { gap: 14px; padding-top: 24px; padding-bottom: 24px; }
 .login-demo-consent { display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 13px; line-height: 1.45; cursor: pointer; }
 .login-demo-consent input { flex: 0 0 auto; width: 16px; height: 16px; margin: 0; accent-color: var(--color-primary); }
+.login-demo-verification { margin: 0; color: var(--color-text-secondary); font-size: 13px; }
 .login-lifecycle-links :deep(button:focus-visible), .login-mode-back:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 .login-form__success { margin: 0; padding: 9px 11px; border: .5px solid var(--color-support); color: var(--color-support); background: var(--color-support-wash); font-size: 12px; }
 
