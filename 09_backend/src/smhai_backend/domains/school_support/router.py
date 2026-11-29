@@ -15,6 +15,7 @@ from smhai_backend.domains.auth.dependencies import (
     CsrfActor,
     CurrentActor,
 )
+from smhai_backend.domains.workspace_agent import check_workspace_scope
 
 from .schemas import (
     SupportActionCreateRequest,
@@ -28,6 +29,7 @@ from .schemas import (
     SupportCaseReceiptDto,
     SupportFeedbackQuestionRequest,
     SupportPlanEvidenceDto,
+    SupportStudentClassListDto,
     SupportStudentListDto,
     SupportTransitionRequest,
 )
@@ -102,6 +104,19 @@ async def list_students(request: Request, actor: CurrentActor):
 
 
 @router.get(
+    "/student-classes",
+    response_model=ApiEnvelope[SupportStudentClassListDto],
+    responses=_ERRORS,
+    include_in_schema=False,
+)
+async def list_student_classes(request: Request, actor: CurrentActor):
+    await check_workspace_scope(request, actor)
+    response = _response(request, await _service(request).list_student_classes(actor))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@router.get(
     "/cases",
     response_model=ApiEnvelope[SupportCasePageDto],
     responses=_ERRORS,
@@ -154,6 +169,7 @@ async def list_actions(
 async def create_case(
     request: Request, payload: SupportCaseCreateRequest, actor: CsrfActor
 ):
+    await check_workspace_scope(request, actor)
     service = _service(request)
     return await _write(
         request,

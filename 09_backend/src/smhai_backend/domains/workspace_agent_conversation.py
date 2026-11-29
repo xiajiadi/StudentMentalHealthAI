@@ -86,6 +86,9 @@ feedback, they can ask the school specialist to clarify it from the opened recor
 students to paste feedback,
 scores, or responses here. Do not provide clinical assessment, diagnosis, treatment, or crisis
 instructions in model-generated content.
+If a student wants to send a request to their school, use open_workflow with support. The
+student chooses an eligible class if needed, enters details privately, and submits personally.
+Do not collect an account, class identifier or private description for the submission.
 For numeric arithmetic, including expressions from a reviewed worksheet excerpt, use
 calculate_arithmetic before giving numeric results. Preserve the grouping and order of the
 expressions. Include requested arithmetic checks in the same call when possible. Report the

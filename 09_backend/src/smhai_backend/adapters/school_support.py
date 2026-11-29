@@ -190,66 +190,40 @@ class SchoolSupportPersistenceAdapter:
             raise _not_found()
         return rows[0]
 
-    async def _student_scope(
-        self, uow: Any, actor: Any, now: datetime
-    ) -> tuple[int, str, int, int, str]:
+    async def _student_class_rows(
+        self, uow: Any, *, school_id: int, subject_id: int, now: datetime,
+        class_ref: str | None = None,
+    ):
         m = self._db_models
-        if not isinstance(actor.subject_id, str):
-            raise error(ErrorCode.FORBIDDEN, detail="access denied")
-        rows = list(
-            (
-                await uow.session.execute(
-                    self._select(
-                        m.Subject.id,
-                        m.Subject.subject_ref,
-                        m.SchoolClassStudent.class_id,
-                        m.SchoolClassStudent.id,
-                        m.SchoolClass.class_ref,
-                    )
-                    .join(
-                        m.SubjectAccessGrant,
-                        (m.SubjectAccessGrant.subject_id == m.Subject.id)
-                        & (m.SubjectAccessGrant.school_id == m.Subject.school_id),
-                    )
-                    .join(
-                        m.SchoolClassStudent,
-                        (m.SchoolClassStudent.subject_id == m.Subject.id)
-                        & (m.SchoolClassStudent.school_id == m.Subject.school_id),
-                    )
-                    .join(
-                        m.SchoolClass,
-                        (m.SchoolClass.id == m.SchoolClassStudent.class_id)
-                        & (m.SchoolClass.school_id == m.SchoolClassStudent.school_id),
-                    )
-                    .where(
-                        m.Subject.subject_ref == actor.subject_id,
-                        m.Subject.school_id == actor.school_id,
-                        m.Subject.status == self._db_enums.SubjectStatus.ACTIVE.value,
-                        m.Subject.data_origin == self._db_enums.DataOrigin.SYNTHETIC.value,
-                        m.SchoolClass.status == "ACTIVE",
-                        m.SchoolClassStudent.status == "ACTIVE",
-                        m.SchoolClassStudent.revoked_at.is_(None),
-                        m.SchoolClassStudent.valid_from <= now,
-                        (m.SchoolClassStudent.valid_until.is_(None))
-                        | (m.SchoolClassStudent.valid_until >= now),
-                        m.SubjectAccessGrant.relationship_type == "SELF",
-                        m.SubjectAccessGrant.status == "ACTIVE",
-                        m.SubjectAccessGrant.revoked_at.is_(None),
-                        m.SubjectAccessGrant.valid_from <= now,
-                        (m.SubjectAccessGrant.valid_until.is_(None))
-                        | (m.SubjectAccessGrant.valid_until >= now),
-                    )
-                    .limit(2)
-                )
-            ).all()
+        student_class = m.SchoolClassStudent
+        school_class = m.SchoolClass
+        statement = (
+            self._select(
+                student_class.class_id, student_class.id,
+                school_class.class_ref, school_class.display_name,
+            )
+            .join(
+                school_class,
+                (school_class.id == student_class.class_id)
+                & (school_class.school_id == student_class.school_id),
+            )
+            .where(
+                student_class.school_id == school_id,
+                student_class.subject_id == subject_id,
+                school_class.status == "ACTIVE",
+                student_class.status == "ACTIVE",
+                student_class.revoked_at.is_(None),
+                student_class.valid_from <= now,
+                (student_class.valid_until.is_(None)) | (student_class.valid_until >= now),
+            )
+            .order_by(school_class.class_ref)
         )
-        if len(rows) != 1:
-            raise _not_found()
-        row = rows[0]
-        return int(row[0]), str(row[1]), int(row[2]), int(row[3]), str(row[4])
+        if class_ref is not None:
+            statement = statement.where(school_class.class_ref == class_ref)
+        return (await uow.session.execute(statement)).all()
 
     async def _student_subject(
-        self, uow: Any, actor: Any, now: datetime
+        self, uow: Any, actor: Any, now: datetime, *, account_id: int,
     ) -> tuple[int, int, str]:
         m = self._db_models
         if not isinstance(actor.subject_id, str):
@@ -258,22 +232,24 @@ class SchoolSupportPersistenceAdapter:
             (
                 await uow.session.execute(
                     self._select(m.Subject.id, m.Subject.subject_ref)
-                    .join(
-                        m.SubjectAccessGrant,
-                        (m.SubjectAccessGrant.subject_id == m.Subject.id)
-                        & (m.SubjectAccessGrant.school_id == m.Subject.school_id),
-                    )
                     .where(
                         m.Subject.subject_ref == actor.subject_id,
                         m.Subject.school_id == actor.school_id,
                         m.Subject.status == self._db_enums.SubjectStatus.ACTIVE.value,
                         m.Subject.data_origin == self._db_enums.DataOrigin.SYNTHETIC.value,
-                        m.SubjectAccessGrant.relationship_type == "SELF",
-                        m.SubjectAccessGrant.status == "ACTIVE",
-                        m.SubjectAccessGrant.revoked_at.is_(None),
-                        m.SubjectAccessGrant.valid_from <= now,
-                        (m.SubjectAccessGrant.valid_until.is_(None))
-                        | (m.SubjectAccessGrant.valid_until >= now),
+                        self._select(m.SubjectAccessGrant.id)
+                        .where(
+                            m.SubjectAccessGrant.subject_id == m.Subject.id,
+                            m.SubjectAccessGrant.school_id == m.Subject.school_id,
+                            m.SubjectAccessGrant.principal_account_id == account_id,
+                            m.SubjectAccessGrant.relationship_type == "SELF",
+                            m.SubjectAccessGrant.status == "ACTIVE",
+                            m.SubjectAccessGrant.revoked_at.is_(None),
+                            m.SubjectAccessGrant.valid_from <= now,
+                            (m.SubjectAccessGrant.valid_until.is_(None))
+                            | (m.SubjectAccessGrant.valid_until >= now),
+                        )
+                        .exists(),
                     )
                     .limit(2)
                 )
@@ -824,6 +800,23 @@ class SchoolSupportPersistenceAdapter:
             ]
             return {"items": items, "total": len(items)}
 
+    async def support_list_student_classes(self, actor: Any) -> dict[str, Any]:
+        now = self._utc_now()
+        async with self._uow() as uow:
+            account_id, _role_id = await self._require_actor(uow, actor, "student", now)
+            subject_id, school_id, _ref = await self._student_subject(
+                uow, actor, now, account_id=account_id,
+            )
+            rows = await self._student_class_rows(
+                uow, school_id=school_id, subject_id=subject_id, now=now,
+            )
+            return {
+                "items": [
+                    {"class_ref": class_ref, "display_name": name}
+                    for _, _, class_ref, name in rows
+                ],
+            }
+
     async def support_create_case(
         self,
         actor: Any,
@@ -870,16 +863,27 @@ class SchoolSupportPersistenceAdapter:
                         uow, actor, account_id, feedback_ref, revision, now
                     )
                 )
-                current_subject_id, _, _ = await self._student_subject(uow, actor, now)
+                current_subject_id, _, _ = await self._student_subject(
+                    uow, actor, now, account_id=account_id,
+                )
                 if subject_id != current_subject_id:
                     raise _not_found()
                 source_type = "STUDENT"
                 content = f"请说明测评反馈第 {revision} 版\n反馈编号 {feedback_ref}\n\n{content}"
             else:
-                scope = await self._student_scope(uow, actor, now)
-                subject_id = int(scope[0])
-                class_id = int(scope[2])
-                class_student_id = int(scope[3])
+                subject_id, school_id, _ref = await self._student_subject(
+                    uow, actor, now, account_id=account_id,
+                )
+                classes = await self._student_class_rows(
+                    uow, school_id=school_id, subject_id=subject_id, now=now, class_ref=class_ref,
+                )
+                if not classes:
+                    raise _not_found()
+                if len(classes) != 1:
+                    raise error(
+                        ErrorCode.WORKFLOW_CONFLICT, detail="select a class for this request",
+                    )
+                class_id, class_student_id = map(int, classes[0][:2])
                 source_type = "STUDENT"
             claim = await self._school_idempotency_begin(uow, idempotency)
             if claim.replayed:
@@ -965,9 +969,9 @@ class SchoolSupportPersistenceAdapter:
                     visibility,
                 )
             elif actor.role is BackendRole.STUDENT:
-                await self._require_actor(uow, actor, "student", now)
+                account_id, _role_id = await self._require_actor(uow, actor, "student", now)
                 subject_id, _subject_school_id, _subject_ref = await self._student_subject(
-                    uow, actor, now
+                    uow, actor, now, account_id=account_id,
                 )
                 condition = and_(
                     m.SchoolSupportCase.school_id == actor.school_id,
@@ -1043,9 +1047,9 @@ class SchoolSupportPersistenceAdapter:
                     m.SchoolSupportCase.class_id.in_(tuple(class_ids)),
                 )
             elif actor.role is BackendRole.STUDENT:
-                await self._require_actor(uow, actor, "student", now)
+                account_id, _role_id = await self._require_actor(uow, actor, "student", now)
                 subject_id, _subject_school_id, _subject_ref = await self._student_subject(
-                    uow, actor, now
+                    uow, actor, now, account_id=account_id,
                 )
                 if not self._student_action_schema_ready():
                     return {"items": [], "total": 0}
@@ -1118,11 +1122,11 @@ class SchoolSupportPersistenceAdapter:
             }.get(role)
             if role_code is None:
                 raise error(ErrorCode.FORBIDDEN, detail="access denied")
-            _account_id, role_id = await self._require_actor(uow, actor, role_code, now)
+            account_id, role_id = await self._require_actor(uow, actor, role_code, now)
             case = await self._case(uow, actor, case_ref)
             if role is BackendRole.STUDENT:
                 subject_id, _school_id, _subject_ref = await self._student_subject(
-                    uow, actor, now
+                    uow, actor, now, account_id=account_id,
                 )
                 if case.subject_id != subject_id:
                     raise _not_found()
@@ -1393,7 +1397,7 @@ class SchoolSupportPersistenceAdapter:
                         retryable=False,
                     )
                 subject_id, _subject_school_id, _subject_ref = await self._student_subject(
-                    uow, actor, now
+                    uow, actor, now, account_id=account_id,
                 )
                 action = await self._action(uow, actor, action_ref)
                 if (

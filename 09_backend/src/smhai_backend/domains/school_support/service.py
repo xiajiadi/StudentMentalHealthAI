@@ -26,6 +26,7 @@ from .schemas import (
     SupportCaseSummaryDto,
     SupportFeedbackQuestionRequest,
     SupportPlanEvidenceDto,
+    SupportStudentClassListDto,
     SupportStudentDto,
     SupportStudentListDto,
     SupportTransitionRequest,
@@ -203,10 +204,10 @@ class SchoolSupportService:
                     ErrorCode.VALIDATION_FAILED,
                     detail="teacher referrals require a student and class",
                 )
-        elif request.student_ref is not None or request.class_ref is not None:
+        elif request.student_ref is not None:
             raise error(
                 ErrorCode.VALIDATION_FAILED,
-                detail="student requests use the current student and class",
+                detail="student requests use the current student",
             )
         row = await self._port().support_create_case(
             actor,
@@ -218,6 +219,11 @@ class SchoolSupportService:
             trace_id=trace_id,
         )
         return self._project(SupportCaseReceiptDto, row)
+
+    async def list_student_classes(self, actor: Actor):
+        self._require_school_actor(actor, BackendRole.STUDENT)
+        result = await self._port().support_list_student_classes(actor)
+        return self._project(SupportStudentClassListDto, result)
 
     async def ask_about_feedback(
         self, actor: Actor, feedback_ref: str, *, payload: dict, idempotency, trace_id: str

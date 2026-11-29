@@ -24,6 +24,9 @@ const { audience, initialReferral, initialCaseRef, initialActionRef, preparePlan
   openLatestPlan?: boolean
 }>()
 const session = useSessionStore()
+const supportScope = JSON.stringify([
+  session.user?.userId, session.user?.activeContext?.schoolRef, session.user?.activeContext?.role,
+])
 const router = useRouter()
 const titles = { student: '向学校求助', teacher: '班级支持', specialist: '学生支持' }
 const workspace = {
@@ -34,6 +37,7 @@ const workspace = {
 const cases = ref<Awaited<ReturnType<typeof schoolSupport.cases>> | null>(null)
 const actions = ref<Awaited<ReturnType<typeof schoolSupport.actions>> | null>(null)
 const students = ref<Awaited<ReturnType<typeof schoolSupport.students>>>([])
+const studentClasses = ref<Awaited<ReturnType<typeof schoolSupport.studentClasses>> | null>(null)
 const assignees = ref<Awaited<ReturnType<typeof schoolSupport.assignees>>>([])
 const current = ref<SupportCase | null>(null)
 const selected = ref('')
@@ -48,6 +52,7 @@ const readError = ref('')
 const detailError = ref('')
 const assigneeError = ref('')
 const studentKey = ref('')
+const studentClassRef = ref('')
 const category = ref<keyof typeof supportCategories>(
   audience === 'teacher' && initialReferral ? initialReferral.category_code : 'LEARNING_SUPPORT',
 )
@@ -81,6 +86,12 @@ const studentOptions = computed(() => students.value.map((entry) => ({
   value: JSON.stringify([entry.classRef, entry.studentRef]),
   label: `${entry.name} · ${entry.classRef}`,
 })))
+const studentClass = computed(() => studentClasses.value?.find((entry) => entry.classRef === studentClassRef.value))
+const classOptions = computed(() => (studentClasses.value ?? []).map((entry) => ({
+  value: entry.classRef,
+  label: entry.name && entry.name !== entry.classRef ? entry.name + ' · ' + entry.classRef : entry.classRef,
+})))
+const requestContext = computed(() => audience === 'teacher' ? student.value : studentClass.value)
 const categoryOptions = Object.entries(supportCategories).map(([value, label]) => ({ value, label }))
 const recipientOptions = computed(() => [
   { value: 'STUDENT', label: '学生本人' },
@@ -109,12 +120,19 @@ async function load(selectLatest = false) {
     schoolSupport.cases(offset.value, planningOnly.value),
     audience === 'specialist' ? Promise.resolve(null) : schoolSupport.actions(actionOffset.value),
     audience === 'teacher' ? schoolSupport.students() : Promise.resolve([]),
+    audience === 'student' ? schoolSupport.studentClasses(supportScope) : Promise.resolve(null),
   ] as const)
   if (!live) return
-  const [casePage, actionPage, directory] = results
+  const [casePage, actionPage, directory, classes] = results
   cases.value = casePage.status === 'fulfilled' ? casePage.value : null
   actions.value = actionPage.status === 'fulfilled' ? actionPage.value : null
   students.value = directory.status === 'fulfilled' ? directory.value : []
+  studentClasses.value = classes.status === 'fulfilled' ? classes.value : null
+  if (studentClasses.value?.length === 1) {
+    studentClassRef.value = studentClasses.value[0]!.classRef
+  } else if (!studentClass.value) {
+    studentClassRef.value = ''
+  }
   for (const result of results) {
     if (result.status === 'rejected') {
       checkSession(result.reason)
@@ -258,6 +276,17 @@ function transition(status: 'TRIAGED' | 'PLANNED' | 'REVIEW' | 'CLOSED') {
   if (item) submit((key) => schoolSupport.transition(item, status, key, status === 'PLANNED' ? plan.value.trim() : undefined))
 }
 
+function createRequest() {
+  const context = requestContext.value
+  const message = content.value.trim()
+  const selectedCategory = category.value
+  if (!context || !message) return
+  submit(async (key) => {
+    const result = await schoolSupport.create(selectedCategory, message, key, context, supportScope)
+    if (live && audience === 'student') selected.value = result.caseRef
+  }, () => { content.value = '' })
+}
+
 function assign() {
   const item = current.value
   if (!item || !recipientValid.value || !instructions.value.trim() || !Number.isFinite(dueDate.value.getTime())) return
@@ -294,7 +323,7 @@ onScopeDispose(() => { live = false })
       <AppButton variant="secondary" :disabled="locked" @click="load(!selected && offset === 0)">重新加载</AppButton>
     </AppStatusCallout>
     <AppCard v-if="audience !== 'specialist' && !initialCaseRef">
-      <form class="school-support__panel" @submit.prevent="submit((key) => schoolSupport.create(category, content.trim(), key, student), () => { content = '' })">
+      <form class="school-support__panel" @submit.prevent="createRequest">
         <h2>{{ audience === 'teacher' ? '提交支持转介' : '提交求助请求' }}</h2>
         <p v-if="audience === 'teacher' && initialReferral">请选择学生，核对并编辑观察记录，再提交请求</p>
         <div v-if="audience === 'teacher'" class="school-support__field">
@@ -302,6 +331,12 @@ onScopeDispose(() => { live = false })
           <AppSelect id="support-student" v-model="studentKey" :options="studentOptions" :disabled="locked || !studentOptions.length"
             :placeholder="loading || studentOptions.length ? '请选择授权班级的学生' : '没有可选择的学生'" />
         </div>
+        <div v-else-if="classOptions.length > 1" class="school-support__field">
+          <label for="support-student-class">求助关联班级</label>
+          <AppSelect id="support-student-class" v-model="studentClassRef" :options="classOptions" :disabled="locked" placeholder="请选择与本次求助有关的班级" />
+        </div>
+        <p v-else-if="studentClass">关联班级 {{ studentClass.name || studentClass.classRef }}</p>
+        <p v-else-if="studentClasses?.length === 0">当前没有可用于提交求助的班级</p>
         <div class="school-support__field">
           <label for="support-category">支持事项</label>
           <AppSelect id="support-category" v-model="category" :options="categoryOptions" :disabled="locked" />
@@ -309,7 +344,7 @@ onScopeDispose(() => { live = false })
         <label>{{ audience === 'teacher' ? '观察记录' : '你希望学校提供什么支持？' }}
           <textarea v-model="content" maxlength="4000" rows="4" :disabled="locked" required></textarea>
         </label>
-        <AppButton type="submit" :disabled="locked || !content.trim() || (audience === 'teacher' && !student)">提交支持请求</AppButton>
+        <AppButton type="submit" :disabled="locked || !content.trim() || !requestContext">提交支持请求</AppButton>
       </form>
     </AppCard>
     <AppCard v-if="!initialCaseRef">

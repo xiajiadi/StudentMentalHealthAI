@@ -41,6 +41,7 @@ const feedbackPattern = /^FEED_[A-Za-z0-9][A-Za-z0-9_.-]{0,122}$/
 
 export function supportError(error: unknown): string {
   const code = error instanceof RealApiError ? error.code.toLowerCase() : ''
+  if (code === 'workspace_scope_changed') return '学校或角色已切换，请刷新工作区'
   if (code === 'workflow_conflict' || code === 'idempotency_conflict' || code === 'conflict_idempotency') {
     return '记录已变化，请刷新后核对当前状态。'
   }
@@ -133,12 +134,12 @@ function detail(value: unknown, expectedRef: string) {
 export type SupportAction = ReturnType<typeof action>
 export type SupportCase = ReturnType<typeof detail>
 
-async function read(path: string, query?: Record<string, string | number>) {
-  return (await realApiProvider.requestSchoolSupport({method: 'GET', path: root + path, query})).data
+async function read(path: string, query?: Record<string, string | number>, expectedScope?: string) {
+  return (await realApiProvider.requestSchoolSupport({method: 'GET', path: root + path, query}, expectedScope)).data
 }
 
-async function write(path: string, body: Record<string, unknown>, key: string) {
-  return (await realApiProvider.requestSchoolSupport({method: 'POST', path: root + path, body, idempotencyKey: key})).data
+async function write(path: string, body: Record<string, unknown>, key: string, expectedScope?: string) {
+  return (await realApiProvider.requestSchoolSupport({method: 'POST', path: root + path, body, idempotencyKey: key}, expectedScope)).data
 }
 
 export function supportRequestKey() {
@@ -146,6 +147,14 @@ export function supportRequestKey() {
 }
 
 export const schoolSupport = {
+  async studentClasses(expectedScope: string) {
+    const data = record(await read('/student-classes', undefined, expectedScope), ['items'])
+    if (!Array.isArray(data.items)) throw invalid()
+    return data.items.map((item) => {
+      const row = record(item, ['class_ref', 'display_name'])
+      return { classRef: text(row.class_ref), name: optionalText(row.display_name, 120) }
+    })
+  },
   async students() {
     return page(await read('/students'), (item) => {
       const row = record(item, ['student_ref', 'display_name', 'class_ref'])
@@ -180,13 +189,14 @@ export const schoolSupport = {
       return {userId: text(row.teacher_user_id), name: text(row.display_name, 120)}
     }).items
   },
-  async create(category: Category, content: string, key: string, student?: {studentRef: string; classRef: string}) {
+  async create(category: Category, content: string, key: string, context: {studentRef?: string; classRef: string}, expectedScope: string) {
     const response = record(await write('/cases', {
       category_code: category, content,
-      ...(student ? {student_ref: student.studentRef, class_ref: student.classRef} : {}),
-    }, key), caseFields)
+      class_ref: context.classRef,
+      ...(context.studentRef ? {student_ref: context.studentRef} : {}),
+    }, key, expectedScope), caseFields)
     const receipt = summary(response)
-    if (receipt.category !== category || response.source !== (student ? 'TEACHER_REFERRAL' : 'STUDENT_REQUEST')) throw invalid()
+    if (receipt.category !== category || response.source !== (context.studentRef ? 'TEACHER_REFERRAL' : 'STUDENT_REQUEST')) throw invalid()
     return receipt
   },
   async askAboutFeedback(feedbackRef: string, revision: number, question: string, key: string) {

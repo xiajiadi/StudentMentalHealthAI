@@ -152,6 +152,15 @@ class SupportStudentListDto(SupportModel):
     total: StrictInt = Field(ge=0)
 
 
+class SupportStudentClassDto(SupportModel):
+    class_ref: StrictStr = Field(min_length=1, max_length=128)
+    display_name: StrictStr | None = Field(default=None, max_length=120)
+
+
+class SupportStudentClassListDto(SupportModel):
+    items: list[SupportStudentClassDto]
+
+
 class SupportAssigneeDto(SupportModel):
     teacher_user_id: StrictStr = Field(min_length=1, max_length=128)
     display_name: StrictStr = Field(min_length=1, max_length=120)

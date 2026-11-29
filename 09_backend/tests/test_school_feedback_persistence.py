@@ -10,6 +10,7 @@ import pytest
 from smhai_backend.adapters.school_feedback import SchoolFeedbackPersistenceAdapter
 from smhai_backend.adapters.school_support import SchoolSupportPersistenceAdapter
 from smhai_backend.core.errors import BackendError, ErrorCode
+from smhai_backend.domains.models import BackendRole
 
 
 def fixture_adapter():
@@ -327,6 +328,62 @@ async def test_support_plan_reads_only_the_persisted_link_for_the_current_owner(
     else:
         assert result == {"feedback": {"title": "合成反馈"}}
         lookup.assert_awaited_once_with(uow, actor, case, 8, role_id, now, source=source)
+
+
+@pytest.mark.parametrize(
+    ("class_ref", "classes", "expected_error"),
+    [
+        (None, [(4, 7, "CLASS_first", "一班")], None),
+        ("CLASS_second", [(5, 8, "CLASS_second", "二班")], None),
+        (None, [(4, 7, "CLASS_first", "一班"), (5, 8, "CLASS_second", "二班")],
+         ErrorCode.WORKFLOW_CONFLICT),
+        ("CLASS_outside", [], ErrorCode.RESOURCE_NOT_FOUND),
+        (None, [], ErrorCode.RESOURCE_NOT_FOUND),
+    ],
+)
+@pytest.mark.asyncio
+async def test_student_support_request_uses_a_verified_class(class_ref, classes, expected_error):
+    now = datetime(2026, 11, 29)
+    stored = SimpleNamespace(case_ref="SSC_fixture")
+    create = AsyncMock(return_value=stored)
+    uow = SimpleNamespace(support_cases=SimpleNamespace(create_case=create))
+
+    @asynccontextmanager
+    async def open_uow():
+        yield uow
+
+    actor = SimpleNamespace(role=BackendRole.STUDENT, school_id=2)
+    adapter = SimpleNamespace(
+        _utc_now=lambda: now,
+        _uow=open_uow,
+        _require_actor=AsyncMock(return_value=(11, 12)),
+        _student_subject=AsyncMock(return_value=(3, 2, "SUBJ_fixture")),
+        _student_class_rows=AsyncMock(return_value=classes),
+        _school_idempotency_begin=AsyncMock(return_value=SimpleNamespace(replayed=False)),
+        _school_idempotency_complete=AsyncMock(),
+        _audit=AsyncMock(),
+        _summary=lambda row: {"case_ref": row.case_ref},
+    )
+    data = {
+        "student_ref": None, "class_ref": class_ref, "category_code": "OTHER",
+        "content": "合成求助", "idempotency": ("request", "payload", "scope"),
+        "trace_id": "TRACE_fixture",
+    }
+    if expected_error is None:
+        result = await SchoolSupportPersistenceAdapter.support_create_case(adapter, actor, **data)
+        assert result == {"case_ref": stored.case_ref}
+        assert create.await_args.kwargs["class_id"] == classes[0][0]
+        assert create.await_args.kwargs["class_student_id"] == classes[0][1]
+    else:
+        with pytest.raises(BackendError) as raised:
+            await SchoolSupportPersistenceAdapter.support_create_case(adapter, actor, **data)
+        assert raised.value.code is expected_error
+        create.assert_not_awaited()
+        adapter._school_idempotency_begin.assert_not_awaited()
+    adapter._student_subject.assert_awaited_once_with(uow, actor, now, account_id=11)
+    adapter._student_class_rows.assert_awaited_once_with(
+        uow, school_id=2, subject_id=3, now=now, class_ref=class_ref,
+    )
 
 
 @pytest.mark.parametrize(

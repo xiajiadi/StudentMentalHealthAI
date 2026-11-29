@@ -1516,12 +1516,12 @@ export class RealApiProvider implements FrontendApi {
     return response
   }
 
-  async requestSchoolSupport(input: IndependentConversationRequest): Promise<ApiEnvelope<unknown>> {
+  async requestSchoolSupport(input: IndependentConversationRequest, expectedScope?: string): Promise<ApiEnvelope<unknown>> {
     const base = '/api/v1/school/support'
     const cases = `${base}/cases/SSC_(?:[a-f0-9]{32}|DEMO_[0-9]{3})`
     const actions = `${base}/actions/SSA_(?:[a-f0-9]{32}|DEMO_[0-9]{2}_[0-9]{2})`
     const allowed = input.method === 'GET'
-      ? [`${base}/students`, `${base}/cases`, `${base}/actions`].includes(input.path)
+      ? [`${base}/students`, `${base}/student-classes`, `${base}/cases`, `${base}/actions`].includes(input.path)
         || new RegExp(`^${cases}(?:/(?:assignees|plan-evidence))?$`).test(input.path)
       : input.method === 'POST'
         && (input.path === `${base}/cases`
@@ -1532,10 +1532,11 @@ export class RealApiProvider implements FrontendApi {
       if (!input.idempotencyKey?.trim() || !input.body) {
         throw new RealApiError('API_INVALID_REQUEST', '学校支持请求缺少操作标识或提交内容。')
       }
-      return this.schoolWrite(input.path, input.body, 'support', input.idempotencyKey)
+      return this.schoolWrite(input.path, input.body, 'support', input.idempotencyKey, expectedScope)
     }
     return unwrap<unknown>(() => apiClient.request({
       method: 'GET', url: input.path, query: input.query, parseAs: 'json',
+      ...this.lifecycleScope(expectedScope),
     }))
   }
 
@@ -1861,6 +1862,7 @@ export class RealApiProvider implements FrontendApi {
     body: unknown,
     operation: string,
     idempotencyKey = nowToken(`frontend-school-${operation}`),
+    expectedScope?: string,
   ): Promise<ApiEnvelope<unknown>> {
     await this.ensureCsrfToken()
     return unwrap<unknown>(() => apiClient.request({
@@ -1871,6 +1873,7 @@ export class RealApiProvider implements FrontendApi {
       headers: {
         'Content-Type': 'application/json',
         ...mutationHeaders(this.csrfToken, idempotencyKey),
+        ...this.lifecycleScope(expectedScope).headers,
       },
     }))
   }

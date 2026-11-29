@@ -2456,6 +2456,98 @@ test('a teacher edits a referral draft and follows its real processing status', 
   await expect(latestCard.getByText('同伴相处 · 已受理', { exact: true })).toBeVisible()
 })
 
+test('a student with multiple classes submits a general support request from chat', async ({ page }) => {
+  test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
+  test.setTimeout(240_000)
+  await signIn(page)
+  await chooseRole(page, 'ADMIN', '/admin/workspace')
+  const base = '/api/v1/school/support'
+  expect((await page.request.get(origin + base + '/student-classes')).status()).toBe(403)
+  const directory = await page.request.get(origin + '/api/v1/school/admin/directory')
+  expect(directory.ok()).toBe(true)
+  const schoolClasses = (await directory.json()).data.classes as { class_ref: string; status: string }[]
+  await chooseRole(page, 'STUDENT', '/student/workspace')
+  const choices = await page.request.get(origin + base + '/student-classes')
+  expect(choices.ok()).toBe(true)
+  expect(choices.headers()['cache-control']).toContain('no-store')
+  const classes = (await choices.json()).data.items as { class_ref: string; display_name: string | null }[]
+  expect(classes.length).toBeGreaterThan(1)
+  const selected = classes[0]!
+  const unauthorized = schoolClasses.find((row) =>
+    row.status === 'ACTIVE' && !classes.some((item) => item.class_ref === row.class_ref),
+  )
+  expect(unauthorized).toBeTruthy()
+  const caseList = async () => {
+    const response = await page.request.get(origin + base + '/cases')
+    expect(response.ok()).toBe(true)
+    return (await response.json()).data
+  }
+  const before = await caseList()
+  async function post(path: string, data: Record<string, unknown>, expectedScope?: string) {
+    const csrf = await page.request.get(origin + '/api/v1/auth/csrf')
+    return page.request.post(origin + base + path, {
+      headers: {
+        Origin: origin!, 'X-CSRF-Token': (await csrf.json()).data.csrf_token,
+        'Idempotency-Key': 'qa-student-support-' + randomUUID(),
+        ...(expectedScope ? { 'X-PsyNova-Workspace-Scope': encodeURIComponent(expectedScope) } : {}),
+      },
+      data,
+    })
+  }
+  const privateNote = '合成普通求助 ' + randomUUID().slice(0, 8) + '，希望学校协助确认活动安排'
+  const body = { category_code: 'LEARNING_SUPPORT', content: privateNote }
+  expect((await post('/cases', body)).status()).toBe(409)
+  expect((await post('/cases', { ...body, class_ref: unauthorized!.class_ref })).status()).toBe(404)
+  expect((await post('/cases', { ...body, class_ref: selected.class_ref, student_ref: 'SUBJ_OTHER' })).status()).toBe(422)
+  const me = (await (await page.request.get(origin + '/api/v1/auth/me')).json()).data
+  const staleScope = JSON.stringify([me.user_id, 'PUBLICDEMO_other', 'student'])
+  const stale = await post('/cases', { ...body, class_ref: selected.class_ref }, staleScope)
+  expect(stale.status()).toBe(409)
+  expect((await stale.json()).detail).toBe('workspace context changed')
+  expect(await caseList()).toEqual(before)
+
+  const events = await ask(page, '我想请学校老师帮忙，请在这里打开填写学校求助请求的表单', '发送消息')
+  expect(events.some((event) => event.view?.kind === 'workflow' && event.view.workflow === 'support')).toBe(true)
+  await page.getByRole('button', { name: '打开学校支持', exact: true }).last().click()
+  await page.getByRole('textbox', { name: '你希望学校提供什么支持？' }).fill(privateNote)
+  const submit = page.getByRole('button', { name: '提交支持请求' })
+  await expect(submit).toBeDisabled()
+  await page.locator('#support-student-class').click()
+  await expect(page.getByRole('option')).toHaveCount(classes.length)
+  const name = selected.display_name && selected.display_name !== selected.class_ref
+    ? selected.display_name + ' · ' + selected.class_ref : selected.class_ref
+  await page.getByRole('option', { name, exact: true }).click()
+  const pending = page.waitForResponse((response) =>
+    response.request().method() === 'POST' && response.url().endsWith(base + '/cases'),
+  )
+  await submit.click()
+  const created = await pending
+  expect(created.status()).toBe(201)
+  expect(created.request().postDataJSON()).toEqual({ ...body, class_ref: selected.class_ref })
+  expect((await created.request().allHeaders())['x-psynova-workspace-scope']).toBe(
+    encodeURIComponent(JSON.stringify([me.user_id, me.active_context.school_ref, 'student'])),
+  )
+  const receipt = (await created.json()).data
+  expect(receipt).toMatchObject({ status: 'SUBMITTED', source: 'STUDENT_REQUEST' })
+  expect((await caseList()).items).toContainEqual(expect.objectContaining({ case_ref: receipt.case_ref, status: 'SUBMITTED' }))
+  await expect(page.getByText(privateNote, { exact: true })).toBeVisible()
+  const conversation = await page.request.get(origin + '/api/v1/workspace-agent/conversation')
+  expect(await conversation.text()).not.toContain(privateNote)
+  await page.reload()
+  await page.getByRole('button', { name: '打开学校支持', exact: true }).last().click()
+  await page.getByRole('button', { name: new RegExp(receipt.case_ref.slice(-8)) }).click()
+  await expect(page.getByText(privateNote, { exact: true })).toBeVisible()
+
+  await chooseRole(page, 'PSYCHOLOGICAL_SPECIALIST', '/specialist/workspace')
+  const accepted = await post('/cases/' + receipt.case_ref + '/transitions', {
+    expected_version: receipt.state_version, target_status: 'TRIAGED',
+  })
+  expect(accepted.ok()).toBe(true)
+  expect((await accepted.json()).data).toMatchObject({
+    status: 'TRIAGED', class_ref: selected.class_ref, content: privateNote,
+  })
+})
+
 test('a teacher finds and submits feedback for an assigned task from chat', async ({ page }) => {
   test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
   test.setTimeout(300_000)
