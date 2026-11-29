@@ -47,6 +47,7 @@ from .workspace_agent_tools import (
     DocumentSelection,
     Draft,
     ReferralDraft,
+    ReviewQueue,
     TaskWindow,
     execute_tool,
     preview_cat_handoff,
@@ -115,7 +116,10 @@ changes them. Only the currently queried page supports statements about the reco
 For a teacher requesting a support referral, use prepare_teacher_referral. The teacher selects
 the student and reviews the observations before submitting in the private support form.
 For a specialist organizing pending work, use professional_review_queue for assigned completed
-assessments awaiting a first review and existing pending review records. Use
+assessments awaiting a first review and existing pending review records. Apply the requested
+class and stage. Preserve the last verified query for a follow-up unless the user changes it.
+Use next_offset to read the next page, and offset zero for a new filter. If a class must be
+selected, ask the specialist to clarify using the card. Do not broaden the query. Use
 specialist_support_status for support requests. Use prepare_specialist_support_plan
 when asked to draft a plan for an individual request. Details and any draft are private to the
 workbench. Treat counts as workflow states.
@@ -326,7 +330,9 @@ def _context_messages(
                 data = {"refresh_required": True}
                 if tool == "list_published_feedback":
                     data["feedback_aliases"] = snapshot.get("newest_first", [])
-                elif tool in _CLASS_PROGRESS_TOOLS or tool == "read_school_audit":
+                elif tool in _CLASS_PROGRESS_TOOLS or tool in {
+                    "read_school_audit", "professional_review_queue",
+                }:
                     data["previous_query"] = snapshot.get("query")
                 elif tool in _LOOKUP_REF_FIELDS:
                     collection, key = _LOOKUP_REF_FIELDS[tool]
@@ -526,7 +532,8 @@ async def _run(
                         if read_key in unavailable_reads:
                             raise error(unavailable_reads[read_key])
                     if (
-                        unresolved_class_selection and isinstance(arguments, TaskWindow)
+                        unresolved_class_selection
+                        and isinstance(arguments, (TaskWindow, ReviewQueue))
                         and arguments.class_designation is None
                     ):
                         raise error(ErrorCode.WORKFLOW_CONFLICT, detail="select a class first")
@@ -598,7 +605,9 @@ async def _run(
                         view, model_data = await _call_workspace_tool(
                             request, actor, name, arguments, run_id, payload,
                         )
-                    if view["kind"] == "teacher_progress_class_choice":
+                    if view["kind"] in {
+                        "teacher_progress_class_choice", "professional_review_class_choice",
+                    }:
                         unresolved_class_selection = True
                     direct_result = (
                         len(calls) == 1

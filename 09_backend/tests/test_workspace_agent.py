@@ -1767,8 +1767,85 @@ async def test_specialist_review_queue_only_exposes_workflow_counts_to_model(
     messages = model.await_args.args[0]
     assert json.loads(messages[-1]["content"]) == {
         "task_count": 1, "unfiled_count": 3, "open_count": 4, "in_review_count": 2,
+        "query": {"class_designation": None, "stage": "all", "offset": 0, "limit": 20,
+                  "next_offset": None},
     }
     assert "PRIVATE_REVIEW_CLASS_LABEL" not in json.dumps(messages)
+
+
+async def test_specialist_review_queue_keeps_class_and_stage_when_paging(
+    client, app, model_lane, monkeypatch
+):
+    model, _ = model_lane
+    assigned = [
+        {
+            "task_ref": f"TASK_private_queue_{i}",
+            "class_ref": class_ref,
+            "class_display_name": label,
+            "published_at": datetime.now(UTC),
+        }
+        for i, (class_ref, label) in enumerate([
+            ("CLASS_a", "PRIVATE_REVIEW_ALPHA"), ("CLASS_a", "PRIVATE_REVIEW_ALPHA"),
+            ("CLASS_b", "PRIVATE_REVIEW_BETA"), ("CLASS_a", "PRIVATE_REVIEW_ALPHA"),
+        ])
+    ]
+    review = SimpleNamespace(
+        list_tasks=AsyncMock(return_value=assigned),
+        pending_queue=AsyncMock(return_value=[
+            {**task, "unfiled_count": unfiled, "open_count": 9, "in_review_count": 2}
+            for task, unfiled in zip(assigned, [3, 0, 100, 5], strict=True)
+        ]),
+    )
+    monkeypatch.setattr(app.state.container, "professional_reviews", review)
+    headers = await login(client)
+    await select(client, headers, "PSYCHOLOGICAL_SPECIALIST")
+
+    async def query(text, arguments):
+        model.side_effect = [
+            assistant_step(tool="professional_review_queue", arguments=json.dumps(arguments)),
+            assistant_step(text="复核待办已整理"),
+        ]
+        response = await client.post(
+            f"{BASE}/conversation/turn", headers=headers,
+            json={"text": text, "synthetic_only": True},
+        )
+        return next(
+            event["view"] for line in response.text.splitlines()
+            if (event := json.loads(line))["type"] == "tool_result"
+        )
+
+    first = await query("按班级查看未建复核记录的第一项", {
+        "class_designation": "private_review_alpha", "stage": "unfiled", "limit": 1,
+    })
+    assert first["class_label"] == "PRIVATE_REVIEW_ALPHA"
+    assert first["task_count"] == 2
+    assert first["unfiled_count"] == 8
+    assert first["open_count"] == first["in_review_count"] == 0
+    assert [task["task_ref"] for task in first["tasks"]] == ["TASK_private_queue_0"]
+    assert first["query"]["next_offset"] == 1
+    alias = first["query"]["class_designation"]
+    assert alias.startswith("class-")
+    second = await query("按相同条件往下看", {
+        "class_designation": alias, "stage": "unfiled", "limit": 1, "offset": 1,
+    })
+    assert [task["task_ref"] for task in second["tasks"]] == ["TASK_private_queue_3"]
+    assert second["query"]["next_offset"] is None
+    assert second["unfiled_count"] == 8
+    previous_messages = model.await_args_list[-2].args[0]
+    assert any(
+        f'"class_designation": "{alias}"' in message.get("content", "")
+        and '"next_offset": 1' in message.get("content", "")
+        for message in previous_messages if isinstance(message.get("content"), str)
+    )
+    provider_results = json.dumps(model.await_args.args[0])
+    assert "PRIVATE_REVIEW_ALPHA" not in provider_results
+    assert "TASK_private_queue_" not in provider_results
+
+    rejected = await query("查看另一个班的复核待办", {"class_designation": "CLASS_outside"})
+    assert rejected["kind"] == "professional_review_class_choice"
+    assert rejected["reason"] == "unavailable"
+    assert len(rejected["classes"]) == 2
+    assert review.pending_queue.await_count == 2
 
 
 async def test_agent_prepares_publication_that_requires_school_admin_confirmation(

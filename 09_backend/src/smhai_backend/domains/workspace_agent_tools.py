@@ -18,7 +18,10 @@ from smhai_backend.core.api_models import DependencyStatusDto
 from smhai_backend.core.errors import ErrorCode, error
 from smhai_backend.core.request_context import current_request_context
 from smhai_backend.domains.models import Actor, BackendRole
-from smhai_backend.domains.professional_reviews.schemas import ProfessionalReviewQueueTaskDto
+from smhai_backend.domains.professional_reviews.schemas import (
+    ProfessionalReviewQueueTaskDto,
+    ProfessionalReviewTaskDto,
+)
 from smhai_backend.domains.school_account_lifecycle.schemas import LifecycleAccountSummaryDto
 from smhai_backend.domains.school_directory.schemas import SchoolDirectoryDto
 from smhai_backend.domains.school_feedback.schemas import StudentFeedbackListDto
@@ -65,6 +68,15 @@ class TaskWindow(DirectResult):
     active_through: date | None = None
     pending_only: bool = False
     include_report: bool = False
+
+
+class ReviewQueue(Arguments):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    class_designation: str | None = Field(default=None, min_length=1, max_length=128)
+    stage: Literal["all", "unfiled", "filed", "open", "in_review"] = "all"
+    offset: int = Field(default=0, ge=0, le=100_000)
+    limit: int = Field(default=20, ge=1, le=20)
 
 
 class StudentTask(Arguments):
@@ -234,9 +246,14 @@ TOOLS = {
     "professional_review_queue": Tool(
         "整理专业复核待办",
         "Summarize eligible completed assessments without a review record and saved OPEN or "
-        "IN_REVIEW cases across current task assignments. Open private workbench links for "
-        "human review. Use these counts only to describe workflow progress.",
+        "IN_REVIEW cases across current task assignments. Use class_designation for a named "
+        "class label, code or prior alias. Stage unfiled is awaiting a first record, filed "
+        "includes both open and in_review. Provide an offset and limit if the user asks for "
+        "page size or pagination. Keep the last verified class, stage and page size on "
+        "follow-up, using next_offset for the next page. Counts refer to the entire matching "
+        "queue. The private card opens the original task workbench for human review.",
         (SPECIALIST,),
+        ReviewQueue,
     ),
     "specialist_support_status": Tool(
         "整理学校支持事项",
@@ -428,6 +445,85 @@ def _date(value: date | None) -> str | None:
     return value.isoformat() if value else None
 
 
+_REVIEW_COUNT_FIELDS = {
+    "all": ("unfiled_count", "open_count", "in_review_count"),
+    "unfiled": ("unfiled_count",),
+    "filed": ("open_count", "in_review_count"),
+    "open": ("open_count",),
+    "in_review": ("in_review_count",),
+}
+
+
+async def _review_queue(service, actor: Actor, arguments: ReviewQueue):
+    if service is None:
+        raise error(ErrorCode.DEPENDENCY_UNAVAILABLE, detail="professional reviews are unavailable")
+
+    class_ref = None
+    class_label = None
+    if arguments.class_designation is not None:
+        assigned_classes = {}
+        for entry in await service.list_tasks(actor):
+            task = ProfessionalReviewTaskDto.model_validate(entry)
+            assigned_classes[task.class_ref] = task.class_display_name or task.class_ref
+        designation = normalize("NFKC", arguments.class_designation).casefold()
+        matches = {
+            ref: label for ref, label in assigned_classes.items()
+            if designation in {normalize("NFKC", ref).casefold(), _alias("class", ref)}
+        }
+        if not matches:
+            matches = {
+                ref: label for ref, label in assigned_classes.items()
+                if designation == normalize("NFKC", label.strip()).casefold()
+            }
+        if len(matches) != 1:
+            choices = sorted((matches or assigned_classes).items(), key=lambda item: item[1])
+            return (
+                {
+                    "kind": "professional_review_class_choice",
+                    "reason": "ambiguous" if matches else "unavailable",
+                    "classes": [{"label": label, "ref": ref} for ref, label in choices[:20]],
+                    "total": len(choices),
+                },
+                {"class_selection_required": True, "available_choices": len(choices)},
+            )
+        (class_ref, class_label), = matches.items()
+
+    allowed = _REVIEW_COUNT_FIELDS[arguments.stage]
+    totals = dict.fromkeys(_REVIEW_COUNT_FIELDS["all"], 0)
+    tasks = []
+    task_count = 0
+    stop = arguments.offset + arguments.limit
+    for entry in await service.pending_queue(actor):
+        row = ProfessionalReviewQueueTaskDto.model_validate(entry)
+        if class_ref is not None and row.class_ref != class_ref:
+            continue
+        counts = {field: getattr(row, field) if field in allowed else 0 for field in totals}
+        if not any(counts.values()):
+            continue
+        for field, count in counts.items():
+            totals[field] += count
+        if arguments.offset <= task_count < stop:
+            tasks.append({
+                "task_ref": row.task_ref,
+                "class_label": row.class_display_name or row.class_ref,
+                "published_at": _date(row.published_at),
+                **counts,
+            })
+        task_count += 1
+
+    query = {
+        "class_designation": _alias("class", class_ref) if class_ref else None,
+        "stage": arguments.stage,
+        "offset": arguments.offset,
+        "limit": arguments.limit,
+        "next_offset": stop if stop < task_count and stop <= 100_000 else None,
+    }
+    summary = {"task_count": task_count, **totals, "query": query}
+    return {
+        "kind": "professional_review_queue", **summary, "class_label": class_label, "tasks": tasks,
+    }, summary
+
+
 async def preview_cat_handoff(
     request: Request, actor: Actor, ref: str, *, run_id: str | None = None
 ):
@@ -506,38 +602,8 @@ async def execute_tool(
             },
             {"draft_ready": True, "requires_teacher_confirmation": True},
         )
-    if name == "professional_review_queue":
-        if container.professional_reviews is None:
-            raise error(
-                ErrorCode.DEPENDENCY_UNAVAILABLE, detail="professional reviews are unavailable"
-            )
-        queue = [
-            ProfessionalReviewQueueTaskDto.model_validate(row)
-            for row in await container.professional_reviews.pending_queue(actor)
-        ]
-        summary = {
-            "task_count": len(queue),
-            "unfiled_count": sum(row.unfiled_count for row in queue),
-            "open_count": sum(row.open_count for row in queue),
-            "in_review_count": sum(row.in_review_count for row in queue),
-        }
-        return (
-            {
-                "kind": "professional_review_queue",
-                **summary,
-                "tasks": [
-                    {
-                        "task_ref": row.task_ref,
-                        "class_label": row.class_display_name or row.class_ref,
-                        "unfiled_count": row.unfiled_count,
-                        "open_count": row.open_count,
-                        "in_review_count": row.in_review_count,
-                    }
-                    for row in queue[:20]
-                ],
-            },
-            summary,
-        )
+    if name == "professional_review_queue" and isinstance(arguments, ReviewQueue):
+        return await _review_queue(container.professional_reviews, actor, arguments)
     if name in {
         "teacher_support_status", "specialist_support_status", "prepare_specialist_support_plan",
     }:

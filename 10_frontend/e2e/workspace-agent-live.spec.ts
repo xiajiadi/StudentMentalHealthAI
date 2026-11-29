@@ -2317,6 +2317,74 @@ test('a specialist sees real pending review counts and opens the assigned task f
   })
 })
 
+test('a specialist filters and continues a professional review queue inside the conversation', async ({ page }) => {
+  test.skip(process.env.PSYNOVA_AGENT_QA_REVIEW_PENDING !== '1', 'Requires assigned tasks with pending review work')
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 390, height: 840 })
+  await signIn(page)
+  await chooseRole(page, 'PSYCHOLOGICAL_SPECIALIST', '/specialist/workspace')
+  const first = await ask(page, '整理我获指派的专业复核待办，只看尚未建立复核记录的已完成测评。每页只显示一个测评任务，先给第一页', '发送任务')
+  const firstQueue = first.find((event) => event.view?.kind === 'professional_review_queue')?.view
+  expect(firstQueue).toMatchObject({
+    query: { stage: 'unfiled', offset: 0, limit: 1, next_offset: 1 },
+    open_count: 0, in_review_count: 0,
+  })
+  expect(firstQueue.tasks).toHaveLength(1)
+  const firstTask = firstQueue.tasks[0]
+  const cards = page.getByRole('region', { name: '专业复核待办' })
+  await expect(cards.last()).toContainText('可以继续询问“下一页”')
+
+  await page.reload()
+  await expect(cards.last()).toContainText('显示第 1 至 1 项')
+  const following = await ask(page, '沿用刚才的班级范围、处理阶段和每页数量，给我下一页', '发送任务')
+  const nextQueue = following.find((event) => event.view?.kind === 'professional_review_queue')?.view
+  expect(nextQueue).toMatchObject({
+    query: { stage: 'unfiled', offset: 1, limit: 1 },
+    task_count: firstQueue.task_count, unfiled_count: firstQueue.unfiled_count,
+  })
+  expect(nextQueue.tasks).toHaveLength(1)
+  const secondTask = nextQueue.tasks[0]
+  expect(secondTask.task_ref).not.toBe(firstTask.task_ref)
+  await expect(cards.last()).toContainText('显示第 2 至 2 项')
+  for (const task of [firstTask, secondTask]) {
+    let unfiledCount = 0
+    const work = `/api/v1/school/professional-reviews/tasks/${encodeURIComponent(task.task_ref)}`
+    for (let offset = 0; ; offset += 50) {
+      const response = await page.request.get(origin + work + `/eligible-enrollments?offset=${offset}&limit=50`)
+      expect(response.ok()).toBe(true)
+      const { items, total } = (await response.json()).data
+      unfiledCount += items.filter((item: { case_ref: string | null }) => item.case_ref === null).length
+      if (offset + 50 >= total) break
+    }
+    expect(task.unfiled_count).toBe(unfiledCount)
+    expect(unfiledCount).toBeGreaterThan(0)
+  }
+  const detail = page.waitForResponse((response) => response.url().includes(`/${encodeURIComponent(secondTask.task_ref)}/eligible-enrollments?`))
+  await cards.last().getByRole('button', { name: '查看该任务测评与复核' }).click()
+  expect((await detail).ok()).toBe(true)
+  await expect(page.getByRole('heading', { name: '已完成记录', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(origin + '/specialist/workspace')
+  const assigned = await page.request.get(origin + '/api/v1/school/professional-reviews/tasks')
+  expect(assigned.ok()).toBe(true)
+  const authorizedTasks = (await assigned.json()).data as {
+    task_ref: string; class_ref: string; class_display_name: string | null
+  }[]
+  const target = authorizedTasks.find((task) => task.task_ref === secondTask.task_ref)!
+  expect(target).toBeTruthy()
+  const sameLabel = authorizedTasks.filter((task) => task.class_display_name === target.class_display_name)
+  const useLabel = target.class_display_name && sameLabel.every((task) => task.class_ref === target.class_ref)
+  const designation = useLabel ? target.class_display_name : target.class_ref
+  const scoped = await ask(page, `改成只查「${designation}」的班级，继续只看未建复核记录的测评，每页一个任务，回到第一页`, '发送任务', false)
+  const scopedQueue = scoped.find((event) => event.view?.kind === 'professional_review_queue')?.view
+  expect(scopedQueue).toMatchObject({
+    class_label: target.class_display_name || target.class_ref,
+    query: { class_designation: expect.stringMatching(/^class-[a-f0-9]{12}$/), stage: 'unfiled', offset: 0, limit: 1 },
+  })
+  expect(scopedQueue.tasks).toHaveLength(1)
+  const scopedTasks = authorizedTasks.filter((task) => task.class_ref === target.class_ref)
+  expect(scopedTasks.map((task) => task.task_ref)).toContain(scopedQueue.tasks[0].task_ref)
+})
+
 test('a specialist reviews facts and saves an authorized synthetic support plan', async ({ page }) => {
   test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
   test.setTimeout(260_000)

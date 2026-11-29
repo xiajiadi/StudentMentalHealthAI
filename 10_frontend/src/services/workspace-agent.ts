@@ -94,14 +94,28 @@ export type WorkspaceAgentView =
   | { kind: 'teacher_support_status' | 'specialist_support_status' | 'specialist_support_plan'; total: number; shown: number; counts: Partial<Record<CaseStatus, number>> }
   | { kind: 'latest_specialist_support_plan'; triaged_count: number }
   | {
+    kind: 'professional_review_class_choice'
+    reason: 'ambiguous' | 'unavailable'
+    classes: { label: string; ref: string }[]
+    total: number
+  }
+  | {
     kind: 'professional_review_queue'
     task_count: number
     unfiled_count?: number
     open_count: number
     in_review_count: number
+    class_label?: string | null
+    query?: {
+      stage: 'all' | 'unfiled' | 'filed' | 'open' | 'in_review'
+      offset: number
+      limit: number
+      next_offset: number | null
+    }
     tasks: {
       task_ref: string
       class_label: string
+      published_at?: string
       unfiled_count?: number
       open_count: number
       in_review_count: number

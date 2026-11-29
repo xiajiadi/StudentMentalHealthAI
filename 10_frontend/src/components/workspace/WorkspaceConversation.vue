@@ -58,6 +58,9 @@ const headings = {
 const operationsTime = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Shanghai', hour12: false,
 })
+const reviewStageLabels = {
+  all: '全部待办', unfiled: '未建复核记录', filed: '已有待处理记录', open: '待开始', in_review: '处理中',
+}
 const statuses: Record<string, string> = {
   not_started: '待开始', created: '待继续', in_progress: '进行中', completed: '已完成',
   abandoned: '已结束', invalid: '已失效', PUBLISHED: '已发布', CLOSED: '已关闭', REVOKED: '已撤回',
@@ -769,20 +772,37 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
             <AppButton v-if="event.view.triaged_count" variant="secondary" @click="openSupportPlan(event.run_id + ':' + event.call_id)">打开最近受理的请求</AppButton>
             <AppButton v-else variant="secondary" @click="openSupportPlan()">查看支持请求</AppButton>
           </template>
-          <template v-else-if="event.view.kind === 'professional_review_queue'">
-            <strong>已建复核记录 · {{ event.view.open_count + event.view.in_review_count }} 项待处理</strong>
-            <small>{{ event.view.open_count }} 项待开始 · {{ event.view.in_review_count }} 项处理中</small>
-            <small v-if="event.view.unfiled_count !== undefined">已完成测评中，{{ event.view.unfiled_count }} 份尚未建立复核记录，需人工查看</small>
-            <small v-if="event.view.task_count > event.view.tasks.length">显示最新 {{ event.view.tasks.length }} 项测评任务</small>
-            <ul v-if="event.view.tasks.length" class="agent-thread__rows">
-              <li v-for="task in event.view.tasks" :key="task.task_ref">
-                <span>{{ task.class_label }}</span>
-                <small>{{ task.open_count }} 项待开始 · {{ task.in_review_count }} 项处理中</small>
-                <small v-if="task.unfiled_count !== undefined">{{ task.unfiled_count }} 份已完成测评未建立复核记录</small>
-                <AppButton variant="secondary" @click="openReviewTask(task.task_ref)">查看该任务测评与复核</AppButton>
+          <template v-else-if="event.view.kind === 'professional_review_class_choice'">
+            <strong>{{ event.view.reason === 'ambiguous' ? '有多个班级使用这个名称' : '当前指派中没有匹配的班级' }}</strong>
+            <small v-if="event.view.classes.length">可在下一条消息里提供以下班级编号</small>
+            <ul v-if="event.view.classes.length" class="agent-thread__rows">
+              <li v-for="item in event.view.classes" :key="item.ref">
+                <span>{{ item.label }}</span><small>{{ item.ref }}</small>
               </li>
             </ul>
-            <AppButton variant="secondary" @click="openPanel('review')">查看所有已指派任务</AppButton>
+            <small v-if="event.view.total > event.view.classes.length">显示 {{ event.view.classes.length }} 个班级，共 {{ event.view.total }} 个</small>
+          </template>
+          <template v-else-if="event.view.kind === 'professional_review_queue'">
+            <section class="agent-thread__review-result" aria-label="专业复核待办">
+              <strong>{{ event.view.class_label || '全部已指派班级' }} · {{ reviewStageLabels[event.view.query?.stage ?? 'all'] }}</strong>
+              <small v-if="event.view.unfiled_count !== undefined && (!event.view.query || ['all', 'unfiled'].includes(event.view.query.stage))">{{ event.view.unfiled_count }} 份已完成测评尚未建立复核记录</small>
+              <small v-if="!event.view.query || ['all', 'filed', 'open'].includes(event.view.query.stage)">{{ event.view.open_count }} 项待开始</small>
+              <small v-if="!event.view.query || ['all', 'filed', 'in_review'].includes(event.view.query.stage)">{{ event.view.in_review_count }} 项处理中</small>
+              <small v-if="event.view.tasks.length">显示第 {{ (event.view.query?.offset ?? 0) + 1 }} 至 {{ (event.view.query?.offset ?? 0) + event.view.tasks.length }} 项，共 {{ event.view.task_count }} 项测评任务</small>
+              <small v-else>{{ event.view.task_count ? '当前页没有任务，可以从第一页重新查看' : '当前筛选没有待办' }}</small>
+              <ul v-if="event.view.tasks.length" class="agent-thread__rows">
+                <li v-for="task in event.view.tasks" :key="task.task_ref">
+                  <span>{{ task.class_label }}</span>
+                  <small v-if="task.published_at">发布于 {{ operationsTime.format(new Date(task.published_at)) }}</small>
+                  <small v-if="task.unfiled_count">{{ task.unfiled_count }} 份已完成测评尚未建立复核记录</small>
+                  <small v-if="task.open_count">{{ task.open_count }} 项待开始</small>
+                  <small v-if="task.in_review_count">{{ task.in_review_count }} 项处理中</small>
+                  <AppButton variant="secondary" @click="openReviewTask(task.task_ref)">查看该任务测评与复核</AppButton>
+                </li>
+              </ul>
+              <small v-if="event.view.query?.next_offset != null">可以继续询问“下一页”</small>
+              <AppButton variant="secondary" @click="openPanel('review')">查看所有已指派任务</AppButton>
+            </section>
           </template>
           <AppButton v-else-if="event.view.kind === 'roster_import'" variant="secondary" @click="openPanel('roster')">打开名单预览</AppButton>
           <AppButton v-else-if="event.view.kind === 'staff_roster_import'" variant="secondary" @click="openPanel('staff')">打开教职工名单预览</AppButton>
@@ -910,6 +930,8 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
 .agent-thread__answer, .agent-thread__card { display: grid; gap: 8px; padding: 14px; min-width: 0; }
 .agent-thread__receipt { display: flex; align-items: center; gap: 6px; color: var(--color-primary-active); }
 .agent-thread__card > button { justify-self: start; }
+.agent-thread__review-result { display: grid; gap: 8px; min-width: 0; }
+.agent-thread__review-result > button { justify-self: start; }
 .agent-thread__rows { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }
 .agent-thread__rows li { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--color-border); padding-top: 7px; }
 .agent-thread__rows li small { color: var(--color-text-secondary); }
