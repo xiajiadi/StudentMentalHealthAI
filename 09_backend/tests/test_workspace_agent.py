@@ -251,6 +251,110 @@ async def test_stale_roster_workbench_cannot_send_records_to_another_school(clie
         assert response.json()["detail"] == "workspace context changed"
 
 
+async def test_student_counts_use_confirmed_roster_and_current_class_memberships(
+    client, app, model_lane, monkeypatch,
+):
+    model, _ = model_lane
+    csrf = await login(client)
+    await select(client, csrf, "ADMIN", FIRST)
+    session = (await client.get("/api/v1/auth/me")).json()["data"]
+    scope = json.dumps([session["user_id"], FIRST, "school_admin"], separators=(",", ":"))
+    scoped = {**csrf, "X-PsyNova-Workspace-Scope": quote(scope, safe="")}
+    roster_url = "/api/v1/school/admin/roster/import"
+    original_key = "roster-00000000-0000-4000-8000-000000000001"
+    later_key = "roster-00000000-0000-4000-8000-000000000002"
+
+    def receipt(run_ref, class_ref, amount):
+        return {
+            "run_ref": run_ref, "status": "COMPLETED", "child_batch_refs": [], "summary": {},
+            "row_count": amount, "created_count": amount, "skipped_count": 0,
+            "class_groups": [{"class_ref": class_ref, "row_count": amount}],
+            "accounts": [{
+                "row_no": 1, "user_id": "USER_PRIVATE_IMPORT_MEMBER",
+                "display_name": "PRIVATE_IMPORT_NAME", "status": "PENDING_ACTIVATION",
+                "class_ref": class_ref,
+            }],
+        }
+
+    first, second, later = (
+        receipt("RUN_private_first", "C26-A", 1), receipt("RUN_private_second", "C26-B", 1),
+        receipt("RUN_private_later", "C26-C", 1),
+    )
+    directory = {
+        "school": {"school_ref": FIRST, "display_name": None, "data_origin": "SYNTHETIC"},
+        "classes": [{
+            "class_ref": ref, "display_name": label, "status": "ACTIVE",
+            "active_student_count": count, "active_teacher_count": 1,
+        } for ref, label, count in [
+            ("C26-A", "PRIVATE_CLA", 11), ("C26-B", "PRIVATE_CLB", 5), ("C26-C", "PRIVATE_CLC", 4),
+        ]],
+        "members": [],
+    }
+    service = SimpleNamespace(
+        import_roster=AsyncMock(side_effect=[first, second, second, later]),
+        get_directory=AsyncMock(return_value=directory),
+    )
+    monkeypatch.setattr(app.state.container, "school_directory", service)
+
+    async def write_batch(key):
+        response = await client.post(roster_url, headers={**scoped, "Idempotency-Key": key}, json={
+            "rows": [{"row_no": 1, "student_number": "QA-ROSTER", "display_name": "合成数据",
+                      "class_ref": "C26-A"}],
+            "auto_create_classes": True,
+        })
+        assert response.status_code == 201
+
+    async def check(headers, **options):
+        model.side_effect = [
+            assistant_step(tool="school_student_counts", arguments=json.dumps(options)),
+            assistant_step(text="已核对"),
+        ]
+        response = await client.post(f"{BASE}/conversation/turn", headers=headers, json={
+            "text": "核对导入后人数", "synthetic_only": True,
+        })
+        return next(
+            event["view"] for line in response.text.splitlines()
+            if (event := json.loads(line))["type"] == "tool_result"
+        )
+
+    assert await check(scoped, class_scope="latest_roster") == {"kind": "roster_receipt_missing"}
+    await write_batch(original_key + "-0")
+    await write_batch(original_key + "-200")
+    await write_batch(original_key + "-200")
+    result = await check(scoped, class_scope="latest_roster", limit=1)
+    assert result["roster_receipt"] == {
+        "batches": 2, "submitted": 2, "created": 2, "unavailable_classes": 0,
+    }
+    assert result["rows"] == [
+        {"ref": "C26-A", "label": "PRIVATE_CLA", "total": 11, "import_created": 1},
+    ]
+    assert result["query"]["next_offset"] == 1
+    reference = result["query"]["roster_ref"]
+    assert reference.startswith("roster-")
+    provider = model.await_args.args[0]
+    assert "PRIVATE_" not in json.dumps(provider)
+    assert "RUN_private_" not in json.dumps(provider)
+
+    await write_batch(later_key + "-0")
+    directory["classes"][1]["active_student_count"] = 6
+    continuation = await check(scoped, class_scope="latest_roster", roster_ref=reference,
+                               offset=1, limit=1)
+    assert continuation["rows"] == [
+        {"ref": "C26-B", "label": "PRIVATE_CLB", "total": 6, "import_created": 1},
+    ]
+    messages = model.await_args_list[-2].args[0]
+    assert any(reference in (message.get("content") or "") for message in messages)
+    newest = await check(scoped, class_scope="latest_roster")
+    assert [row["ref"] for row in newest["rows"]] == ["C26-C"]
+
+    await select(client, csrf, "ADMIN", SECOND)
+    hidden = await check(csrf, class_scope="latest_roster", roster_ref=reference)
+    assert hidden == {"kind": "roster_receipt_missing"}
+    await select(client, csrf, "ADMIN", FIRST)
+    assert (await client.post(f"{BASE}/conversation/reset", headers=scoped)).status_code == 204
+    assert await check(scoped, class_scope="latest_roster") == {"kind": "roster_receipt_missing"}
+
+
 @pytest.mark.parametrize(
     ("role", "text", "kind"),
     [

@@ -2018,6 +2018,20 @@ test('an administrator imports selected Excel worksheets and checks two new clas
   }
   const checked = await ask(page, '现在学校总共有多少学生账号？请重新查询', '发送任务', false)
   expect(checked.find((event) => event.view?.kind === 'school_student_counts')?.view).toMatchObject({ total: studentCount })
+  await page.reload()
+  const verified = await ask(page, '现在学校一共有多少学生账号？帮我核对刚才导入后的班级人数。', '发送任务')
+  const counts = verified.find((event) => event.view?.kind === 'school_student_counts')?.view
+  expect(counts).toMatchObject({
+    total: studentCount, matched_classes: 2, query: { class_scope: 'latest_roster' },
+    roster_receipt: { batches: 1, submitted: 2, created: 2, unavailable_classes: 0 },
+  })
+  expect(counts.rows).toHaveLength(2)
+  for (const [, , className] of students) {
+    const actual = directory.classes.find((item: { display_name: string }) => item.display_name === className)
+    expect(counts.rows).toContainEqual({ ref: actual.class_ref, label: className, total: 1, import_created: 1 })
+  }
+  await expect(page.getByText('本次名单已处理 2 条 · 新增 2 个学生账号').last()).toBeVisible()
+  await expect(page.getByText('本次新增 1 人 · 当前 1 人', { exact: true }).count()).resolves.toBeGreaterThanOrEqual(2)
   const history = await page.request.get(origin + '/api/v1/workspace-agent/conversation')
   expect(history.ok()).toBe(true)
   const serialized = await history.text()

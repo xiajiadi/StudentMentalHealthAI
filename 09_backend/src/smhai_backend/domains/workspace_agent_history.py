@@ -46,9 +46,59 @@ class WorkspaceHistory:
                     events TEXT NOT NULL
                 )"""
             )
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS workspace_roster_receipt (
+                    owner TEXT NOT NULL, batch_key TEXT NOT NULL, run_ref TEXT NOT NULL,
+                    recorded REAL NOT NULL, submitted INTEGER NOT NULL, created INTEGER NOT NULL,
+                    classes TEXT NOT NULL, PRIMARY KEY (owner, run_ref)
+                );
+                CREATE INDEX IF NOT EXISTS workspace_roster_receipt_recent
+                    ON workspace_roster_receipt(owner, recorded);
+            """)
 
     def connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=2)
+
+    def remember_roster_batch(
+        self, owner: str, batch_key: str, run_ref: str, *,
+        submitted: int, created: int, classes: dict[str, int],
+    ) -> None:
+        now = time()
+        with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM workspace_roster_receipt WHERE recorded < ?", (
+                now - _RETENTION_SECONDS,
+            ))
+            db.execute(
+                """INSERT OR IGNORE INTO workspace_roster_receipt
+                   VALUES (?,?,?,?,?,?,?)""",
+                (owner, batch_key, run_ref, now, submitted, created, json.dumps(classes)),
+            )
+            db.execute(
+                """DELETE FROM workspace_roster_receipt WHERE owner=? AND batch_key NOT IN (
+                     SELECT batch_key FROM workspace_roster_receipt WHERE owner=?
+                     GROUP BY batch_key ORDER BY max(recorded) DESC, batch_key DESC LIMIT 8
+                   )""",
+                (owner, owner),
+            )
+
+    def recent_roster_batches(
+        self, owner: str, roster_ref: str | None,
+    ) -> tuple[str, list[tuple[int, int, dict[str, int]]]] | None:
+        cutoff = time() - _RETENTION_SECONDS
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                """SELECT batch_key, submitted, created, classes FROM workspace_roster_receipt
+                   WHERE owner=? AND recorded>=? AND batch_key=COALESCE(?, (
+                     SELECT batch_key FROM workspace_roster_receipt WHERE owner=? AND recorded>=?
+                     ORDER BY recorded DESC, run_ref DESC LIMIT 1
+                   )) ORDER BY recorded, run_ref LIMIT 15""",
+                (owner, cutoff, roster_ref, owner, cutoff),
+            ).fetchall()
+        if not rows:
+            return None
+        return rows[0][0], [
+            (submitted, created, json.loads(classes)) for _, submitted, created, classes in rows
+        ]
 
     @contextmanager
     def worker(self) -> Iterator[None]:
@@ -190,6 +240,7 @@ class WorkspaceHistory:
             if row and row[0] and row[1] >= time() - _LEASE_SECONDS:
                 raise error(ErrorCode.WORKFLOW_CONFLICT, detail="a workspace run is active")
             db.execute("DELETE FROM workspace_history WHERE owner=?", (owner,))
+            db.execute("DELETE FROM workspace_roster_receipt WHERE owner=?", (owner,))
 
     async def stop_runs(self) -> None:
         tasks = tuple(self.running.values())

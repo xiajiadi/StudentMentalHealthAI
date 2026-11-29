@@ -38,6 +38,7 @@ from .workspace_agent import (
 )
 from .workspace_agent_documents import DOCUMENT_FILENAME, DOCUMENT_LIMIT, DOCUMENT_REF
 from .workspace_agent_education import EducationTopic, student_education_articles
+from .workspace_agent_history import workspace_owner
 from .workspace_agent_publishing import TaskPreview
 from .workspace_agent_publishing import preview as preview_publication
 from .workspace_agent_table import WorkspaceTableSummary
@@ -58,6 +59,13 @@ class DirectResult(Arguments):
         description="True only when this one result card fully answers the request. Leave false "
         "if another tool, document, explanation or user decision is needed.",
     )
+
+
+class SchoolStudentCounts(DirectResult):
+    class_scope: Literal["all", "latest_roster"] = "all"
+    roster_ref: str | None = Field(default=None, pattern=r"^roster-[a-f0-9]{20}$")
+    offset: int = Field(default=0, ge=0, le=100_000)
+    limit: int = Field(default=60, ge=1, le=60)
 
 
 class TaskWindow(DirectResult):
@@ -330,9 +338,14 @@ TOOLS = {
     ),
     "school_student_counts": Tool(
         "核对学生账号和班级人数",
-        "Read actual school student account counts and class memberships.",
+        "Read current school student account counts and class memberships. Set class_scope "
+        "to latest_roster when asked about the classes affected by the latest confirmed roster "
+        "import in the administrator's workspace. Only report an import when the receipt is "
+        "available. Imported accounts and current membership totals are separate numbers. "
+        "Keep the verified scope, roster_ref and limit when paging, and use the returned "
+        "next_offset. Omit roster_ref when asked for the latest import again.",
         (ADMIN,),
-        DirectResult,
+        SchoolStudentCounts,
     ),
     "preview_new_class": Tool(
         "预览新建班级",
@@ -455,6 +468,78 @@ def _alias(prefix: str, ref: str) -> str:
 
 def _date(value: date | None) -> str | None:
     return value.isoformat() if value else None
+
+
+async def _school_student_counts(request: Request, actor: Actor, query: SchoolStudentCounts):
+    roster = None
+    roster_ref = None
+    imported: Counter[str] = Counter()
+    if query.class_scope == "latest_roster":
+        latest = request.app.state.workspace_history.recent_roster_batches(
+            workspace_owner(actor), query.roster_ref,
+        )
+        if latest is None:
+            return {"kind": "roster_receipt_missing"}, {"latest_roster_available": False}
+        roster_ref, batches = latest
+        for _, _, classes in batches:
+            imported.update(classes)
+        roster = {
+            "batches": len(batches),
+            "submitted": sum(row[0] for row in batches),
+            "created": sum(row[1] for row in batches),
+        }
+
+    directory = SchoolDirectoryDto.model_validate(
+        await request.app.state.container.school_directory.get_directory(actor)
+    )
+    counts = Counter(
+        member.account_status for member in directory.members if member.role == "student"
+    )
+    classes = directory.classes
+    if roster is not None:
+        classes = [row for row in classes if row.class_ref in imported]
+        roster["unavailable_classes"] = len(imported) - len(classes)
+    stop = query.offset + query.limit
+    page = classes[query.offset:stop]
+    pagination = {
+        "class_scope": query.class_scope, "offset": query.offset, "limit": query.limit,
+        "next_offset": stop if stop < len(classes) and stop <= 100_000 else None,
+        "roster_ref": roster_ref,
+    }
+    optional_receipt = {"roster_receipt": roster} if roster is not None else {}
+    return (
+        {
+            "kind": "school_student_counts",
+            "total": sum(counts.values()),
+            "active": counts["ACTIVE"],
+            "rows": [
+                {
+                    "ref": row.class_ref,
+                    "label": row.display_name or row.class_ref,
+                    "total": row.active_student_count,
+                    **({"import_created": imported[row.class_ref]} if roster is not None else {}),
+                }
+                for row in page
+            ],
+            "class_count": len(directory.classes), "matched_classes": len(classes),
+            "query": pagination, **optional_receipt,
+        },
+        {
+            "total_students": sum(counts.values()),
+            "active_accounts": counts["ACTIVE"],
+            "class_count": len(directory.classes), "matched_classes": len(classes),
+            "memberships": sum(row.active_student_count for row in classes),
+            "classes": [
+                {
+                    "class": _alias("class", row.class_ref),
+                    "active_students": row.active_student_count,
+                    **({"import_created": imported[row.class_ref]} if roster is not None else {}),
+                }
+                for row in page
+            ],
+            "query": pagination, **optional_receipt,
+        },
+    )
 
 
 _REVIEW_COUNT_FIELDS = {
@@ -844,42 +929,8 @@ async def execute_tool(
                 ],
             },
         )
-    if name == "school_student_counts":
-        directory = SchoolDirectoryDto.model_validate(
-            await container.school_directory.get_directory(actor)
-        )
-        counts = Counter(
-            member.account_status for member in directory.members if member.role == "student"
-        )
-        return (
-            {
-                "kind": "school_student_counts",
-                "total": sum(counts.values()),
-                "active": counts["ACTIVE"],
-                "rows": [
-                    {
-                        "ref": item.class_ref,
-                        "label": item.display_name or item.class_ref,
-                        "total": item.active_student_count,
-                    }
-                    for item in directory.classes[:60]
-                ],
-                "class_count": len(directory.classes),
-            },
-            {
-                "total_students": sum(counts.values()),
-                "active_accounts": counts["ACTIVE"],
-                "class_count": len(directory.classes),
-                "memberships": sum(item.active_student_count for item in directory.classes),
-                "classes": [
-                    {
-                        "class": _alias("class", item.class_ref),
-                        "active_students": item.active_student_count,
-                    }
-                    for item in directory.classes[:60]
-                ],
-            },
-        )
+    if name == "school_student_counts" and isinstance(arguments, SchoolStudentCounts):
+        return await _school_student_counts(request, actor, arguments)
     if name == "preview_new_class" and isinstance(arguments, NewClass):
         _ensure_demo_admin(request, actor)
         class_ref = arguments.class_ref

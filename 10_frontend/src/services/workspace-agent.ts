@@ -22,6 +22,7 @@ export interface WorkspaceAgentRow {
   opens_at?: string
   completed: number | null
   total: number | null
+  import_created?: number
 }
 
 export interface WorkspaceAgentResult {
@@ -87,10 +88,14 @@ export type WorkspaceAgentView =
       total: number
       class_count?: number
       active?: number
+      matched_classes?: number
+      query?: { class_scope: 'all' | 'latest_roster'; offset: number; limit: number; next_offset: number | null }
+      roster_receipt?: { batches: number; submitted: number; created: number; unavailable_classes: number }
       artifact?: { filename: string; markdown: string }
       filters?: { class_label: string | null; active_from: string | null; active_through: string | null; pending_only: boolean }
     }
   | { kind: 'teacher_progress_class_choice'; reason: 'ambiguous' | 'unavailable'; total: number; classes: { ref: string; label: string }[] }
+  | { kind: 'roster_receipt_missing' }
   | { kind: 'assessment_picker'; task_ref: string; due_at: string | null }
   | { kind: 'feedback_index'; total: number }
   | { kind: 'feedback_picker'; feedback_ref: string }

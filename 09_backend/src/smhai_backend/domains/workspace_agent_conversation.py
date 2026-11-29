@@ -110,6 +110,11 @@ for students and open_staff_roster_import for staff. The private attachment type
 template. Ask for a replacement if it conflicts with the request. Only an administrator can
 confirm import in the workbench. Use
 staff_invitation_status for a fresh check of staff invitations and pending activation.
+For an administrator checking classes after a student roster import, use school_student_counts
+with class_scope latest_roster. It reads the confirmed import from this workspace and refreshes
+the actual school directory. On the next page preserve the roster_ref, and pass next_offset as
+offset. When there is no available receipt, say so and do not substitute an unrelated class list.
+Use class_scope all for a fresh school-wide total without a requested import.
 For administrators checking operational history or component status, use read_school_audit or
 read_system_health. For audit follow-ups, keep the previous category and page size unless the user
 changes them. Only the currently queried page supports statements about the records shown.
@@ -152,7 +157,6 @@ _LOOKUP_REF_FIELDS = {
     "list_student_assessments": ("rows", "task"),
     "review_tasks": ("rows", "task"),
     "school_tasks": ("rows", "task"),
-    "school_student_counts": ("classes", "class"),
     "list_cat_drafts": ("drafts", "draft_ref"),
     "list_cat_handoffs": ("handoffs", "handoff_ref"),
 }
@@ -333,6 +337,9 @@ def _context_messages(
                 data = {"refresh_required": True}
                 if tool == "list_published_feedback":
                     data["feedback_aliases"] = snapshot.get("newest_first", [])
+                elif tool == "school_student_counts":
+                    data["previous_query"] = snapshot.get("query")
+                    data["prior_references"] = [row["class"] for row in snapshot.get("classes", [])]
                 elif tool in _CLASS_PROGRESS_TOOLS or tool in {
                     "read_school_audit", "professional_review_queue",
                 }:
@@ -631,6 +638,10 @@ async def _run(
                         {"query": model_data["query"]}
                         if name in _CLASS_PROGRESS_TOOLS and "query" in model_data else model_data
                     )
+                    if name == "school_student_counts" and "query" in model_data:
+                        memory = {
+                            "query": model_data["query"], "classes": model_data["classes"][:24],
+                        }
                     if name != "read_workspace_document" and len(
                         json.dumps(memory, ensure_ascii=False)
                     ) <= 2500:

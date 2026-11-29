@@ -709,7 +709,14 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
           </template>
           <template v-else-if="'rows' in event.view">
             <strong>{{ headings[event.view.kind] }} · {{ event.view.total }}{{ event.view.kind === 'school_student_counts' ? ' 名学生' : ' 项' }}</strong>
-            <small v-if="event.view.kind === 'school_student_counts'">{{ event.view.class_count }} 个班级 · {{ event.view.active }} 个在用账号</small>
+            <template v-if="event.view.kind === 'school_student_counts'">
+              <small>全校 {{ event.view.class_count }} 个班级 · {{ event.view.active }} 个在用学生账号</small>
+              <small v-if="event.view.roster_receipt">本次名单已处理 {{ event.view.roster_receipt.submitted }} 条 · 新增 {{ event.view.roster_receipt.created }} 个学生账号</small>
+              <small v-if="event.view.roster_receipt?.unavailable_classes">本次导入涉及的 {{ event.view.roster_receipt.unavailable_classes }} 个班级当前无法读取</small>
+              <small v-if="event.view.query && event.view.matched_classes != null && event.view.rows.length && (event.view.query.offset || event.view.matched_classes > event.view.rows.length)">显示第 {{ event.view.query.offset + 1 }} 至 {{ event.view.query.offset + event.view.rows.length }} 个班级，共 {{ event.view.matched_classes }} 个</small>
+              <small v-if="event.view.query?.next_offset != null">可以继续询问“下一页”</small>
+              <p v-if="event.view.query?.class_scope === 'latest_roster' && !event.view.matched_classes">本次导入没有可核对的新增班级成员</p>
+            </template>
             <template v-if="event.view.kind === 'class_progress'">
               <small v-if="event.view.filters">
                 {{ event.view.filters.class_label || '全部授权班级' }}
@@ -728,6 +735,7 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
                   <small>已完成 {{ row.completed }} / {{ row.total }}</small>
                   <progress v-if="row.total > 0" :value="row.completed" :max="row.total" :aria-label="`${row.label || '班级'}完成比例`" />
                 </template>
+                <small v-else-if="typeof row.import_created === 'number'">本次新增 {{ row.import_created }} 人 · 当前 {{ row.total }} 人</small>
                 <small v-else-if="typeof row.total === 'number'">{{ row.total }} 人</small>
                 <small v-else-if="row.status">{{ statuses[row.status] || row.status }}</small>
                 <AppButton v-if="event.view.kind === 'student_tasks' && ['not_started', 'created', 'in_progress', 'completed'].includes(row.status || '')" variant="secondary" :disabled="assessmentChecking || assessmentStarting" @click="selectAssessment(row.ref)">{{ row.status === 'completed' ? '查看完成记录' : '打开测评' }}</AppButton>
@@ -737,6 +745,10 @@ defineExpose({ submit, cancel, openIndependentCat, openSchoolLibrary, revisionRu
               <AppButton variant="secondary" @click="download(event.view.artifact.filename, event.view.artifact.markdown)">下载班级统计简报</AppButton>
               <AppButton variant="secondary" :disabled="wordExporting" @click="downloadWord(event.view.artifact.filename, event.view.artifact.markdown)">下载班级统计 Word</AppButton>
             </div>
+          </template>
+          <template v-else-if="event.view.kind === 'roster_receipt_missing'">
+            <strong>当前会话没有可核对的名单导入回执</strong>
+            <AppButton variant="secondary" @click="openPanel('roster')">打开学生名单工作台</AppButton>
           </template>
           <template v-else-if="event.view.kind === 'teacher_progress_class_choice'">
             <strong>{{ event.view.reason === 'ambiguous' ? '有多个同名班级' : '在授权范围内未找到该班级' }}</strong>

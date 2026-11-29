@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import re
+import sqlite3
+
 from fastapi import APIRouter, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from structlog import get_logger
 
 from smhai_backend.core.api_models import ApiEnvelope
 from smhai_backend.core.errors import ErrorCode, ProblemDetails, problem_responses
@@ -16,7 +20,8 @@ from smhai_backend.domains.auth.dependencies import (
     CsrfActor,
     CurrentActor,
 )
-from smhai_backend.domains.workspace_agent import check_workspace_scope
+from smhai_backend.domains.workspace_agent import WORKSPACE_SCOPE_HEADER, check_workspace_scope
+from smhai_backend.domains.workspace_agent_history import workspace_owner
 
 from .schemas import (
     AccountActivationRequest,
@@ -33,6 +38,10 @@ from .schemas import (
 )
 
 router = APIRouter(prefix="/school/admin", tags=["school-directory"])
+_LOG = get_logger(__name__)
+_WORKSPACE_ROSTER_KEY = re.compile(
+    r"roster-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})-(0|[1-9][0-9]{0,3})"
+)
 
 
 def _envelope(request: Request, data):
@@ -262,6 +271,23 @@ async def import_roster(request: Request, payload: SchoolRosterImportRequest, ac
         preview = SchoolRosterImportPreviewDto.model_validate(result)
         return JSONResponse(_envelope(request, preview), status_code=409)
     roster = SchoolRosterImportDto.model_validate(result)
+    scoped = WORKSPACE_SCOPE_HEADER in request.headers
+    batch = _WORKSPACE_ROSTER_KEY.fullmatch(key) if scoped else None
+    history = getattr(request.app.state, "workspace_history", None)
+    if batch and history is not None:
+        # The workspace uses one UUID for all 200-row writes from the selected workbook.
+        offset = int(batch[2])
+        if offset % 200 == 0 and offset < 3000:
+            owner = workspace_owner(actor)
+            roster_ref = "roster-" + fingerprint({"owner": owner, "group": batch[1]})[:20]
+            try:
+                history.remember_roster_batch(
+                    owner, roster_ref, roster.run_ref,
+                    submitted=roster.row_count, created=roster.created_count,
+                    classes={group.class_ref: group.row_count for group in roster.class_groups},
+                )
+            except sqlite3.Error:
+                _LOG.warning("workspace_roster_receipt_unavailable", trace_id=_trace_id(request))
     return JSONResponse(_envelope(request, roster), status_code=201)
 
 
