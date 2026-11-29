@@ -1961,6 +1961,68 @@ async def test_teacher_latest_referral_is_read_again_without_exposing_case_detai
     )
 
 
+async def test_teacher_followup_paging_keeps_filter_and_hides_private_fields(
+    client, app, model_lane, monkeypatch,
+):
+    from smhai_backend.domains.school_support.schemas import SupportActionSummaryPageDto
+
+    model, _ = model_lane
+    due_at = datetime.now(UTC)
+    items = [
+        {"action_ref": "SSA_private_one", "case_ref": "SSC_private_case",
+         "due_at": due_at, "status": "PENDING"},
+        {"action_ref": "SSA_private_two", "case_ref": "SSC_private_case",
+         "due_at": due_at, "status": "RETURNED"},
+    ]
+    support = SimpleNamespace(list_teacher_action_summaries=AsyncMock(side_effect=[
+        SupportActionSummaryPageDto(items=[item], total=2) for item in items
+    ]))
+    monkeypatch.setattr(app.state.container, "school_support", support)
+    initial = {"status": "open", "offset": 0, "limit": 1, "next_offset": 1}
+    subsequent = {**initial, "offset": 1, "next_offset": None}
+
+    async def model_step(messages, _definitions, _context):
+        if messages[-1]["role"] == "tool":
+            result = json.loads(messages[-1]["content"])
+            assert result["total"] == 2
+            assert set(result) == {"total", "query", "shown_statuses"}
+            return assistant_step(text="已查询你当前的跟进任务")
+        query = {"status": "open", "offset": 0, "limit": 1}
+        if messages[-1]["content"] == "下一页":
+            snapshot = next(
+                m["content"] for m in messages
+                if m["content"].startswith("Prior tool result (list_teacher_followups)")
+            )
+            replay = json.loads(snapshot.split(": ", 1)[1])
+            assert replay == {"refresh_required": True, "previous_query": initial}
+            query["offset"] = replay["previous_query"]["next_offset"]
+        return assistant_step(tool="list_teacher_followups", arguments=json.dumps(query))
+
+    model.side_effect = model_step
+    headers = await login(client)
+    await select(client, headers, "TEACHER")
+    for index, (text, expected) in enumerate(
+        [("查每页一项待反馈的跟进", initial), ("下一页", subsequent)],
+    ):
+        response = await client.post(
+            f"{BASE}/conversation/turn",
+            headers=headers,
+            json={"text": text, "synthetic_only": True},
+        )
+        events = [json.loads(line) for line in response.text.splitlines()]
+        assert events[-1]["status"] == "completed"
+        view = next(event["view"] for event in events if event["type"] == "tool_result")
+        assert view["kind"] == "teacher_followups"
+        assert view["query"] == expected
+        assert view["items"][0]["action_ref"] == items[index]["action_ref"]
+    calls = support.list_teacher_action_summaries.await_args_list
+    assert all(call.args[0].school_ref == FIRST for call in calls)
+    assert [call.kwargs for call in calls] == [
+        {"statuses": ("PENDING", "RETURNED"), "offset": offset, "limit": 1}
+        for offset in (0, 1)
+    ]
+
+
 async def test_specialist_review_queue_only_exposes_workflow_counts_to_model(
     client, app, model_lane, monkeypatch
 ):

@@ -27,7 +27,11 @@ from smhai_backend.domains.school_directory.schemas import SchoolDirectoryDto
 from smhai_backend.domains.school_feedback.schemas import StudentFeedbackListDto
 from smhai_backend.domains.school_operations_audit.schemas import AuditCategory
 from smhai_backend.domains.school_research_sources import library
-from smhai_backend.domains.school_support.schemas import SupportCasePageDto, SupportCategoryCode
+from smhai_backend.domains.school_support.schemas import (
+    SupportActionStatus,
+    SupportCasePageDto,
+    SupportCategoryCode,
+)
 
 from . import workspace_agent_cat as cat_workflow
 from .workspace_agent import (
@@ -144,6 +148,12 @@ class DocumentSelection(Arguments):
 class ReferralDraft(Arguments):
     category_code: SupportCategoryCode
     observation: str = Field(min_length=1, max_length=1500, pattern=r"\S")
+
+
+class TeacherFollowups(DirectResult):
+    status: Literal["open", "all"] | SupportActionStatus = "open"
+    offset: int = Field(default=0, ge=0, le=100_000)
+    limit: int = Field(default=20, ge=1, le=20)
 
 
 class Panel(Arguments):
@@ -270,6 +280,17 @@ TOOLS = {
         "for counts, and ask for clarification on an unspecified older or individual referral.",
         (TEACHER,),
         DirectResult,
+    ),
+    "list_teacher_followups": Tool(
+        "查询交给我的跟进任务",
+        "List follow-up actions assigned to this teacher, including cases they did not submit. "
+        "Filter open for pending or returned actions; use PENDING, RETURNED, SUBMITTED, ACCEPTED "
+        "or CANCELLED for an explicitly requested status, or all for all statuses. Ordered by "
+        "due time from earliest. Use the requested page size up to 20. For next page use the "
+        "previous query's next_offset and keep its status and page size. A new query starts "
+        "at offset 0. Instructions and feedback can only be opened privately in the result.",
+        (TEACHER,),
+        TeacherFollowups,
     ),
     "review_tasks": Tool(
         "查询专业复核任务",
@@ -746,6 +767,30 @@ async def execute_tool(
                 }),
             },
             {"found": True, "status": latest.status},
+        )
+    if name == "list_teacher_followups" and isinstance(arguments, TeacherFollowups):
+        if container.school_support is None:
+            raise error(ErrorCode.DEPENDENCY_UNAVAILABLE, detail="school support is unavailable")
+        statuses: tuple[SupportActionStatus, ...]
+        if arguments.status == "open":
+            statuses = ("PENDING", "RETURNED")
+        elif arguments.status == "all":
+            statuses = ()
+        else:
+            statuses = (arguments.status,)
+        page = await container.school_support.list_teacher_action_summaries(
+            actor, statuses=statuses, offset=arguments.offset, limit=arguments.limit,
+        )
+        next_offset = arguments.offset + len(page.items)
+        query = {
+            **arguments.model_dump(exclude={"finish_with_result"}),
+            "next_offset": next_offset if page.items and next_offset < page.total else None,
+        }
+        summary = {"total": page.total, "query": query}
+        items = page.model_dump(mode="json")["items"]
+        return (
+            {"kind": "teacher_followups", "items": items, **summary},
+            {**summary, "shown_statuses": dict(Counter(item.status for item in page.items))},
         )
     if name in {
         "teacher_support_status", "specialist_support_status", "prepare_specialist_support_plan",

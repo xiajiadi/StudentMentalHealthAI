@@ -2456,6 +2456,99 @@ test('a teacher edits a referral draft and follows its real processing status', 
   await expect(latestCard.getByText('同伴相处 · 已受理', { exact: true })).toBeVisible()
 })
 
+test('a teacher finds and submits feedback for an assigned task from chat', async ({ page }) => {
+  test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
+  test.setTimeout(300_000)
+  await signIn(page)
+  await chooseRole(page, 'TEACHER', '/teacher/workspace')
+  const { user_id: teacher } = (await (await page.request.get(origin + '/api/v1/auth/me')).json()).data
+  await chooseRole(page, 'STUDENT', '/student/workspace')
+  const support = '/api/v1/school/support'
+  async function post(path: string, data: Record<string, unknown>) {
+    const csrf = await page.request.get(origin + '/api/v1/auth/csrf')
+    const response = await page.request.post(origin + support + path, {
+      headers: {
+        Origin: origin!, 'X-CSRF-Token': (await csrf.json()).data.csrf_token,
+        'Idempotency-Key': 'qa-followup-' + randomUUID(),
+      },
+      data,
+    })
+    expect(response.ok(), 'Unexpected status ' + response.status() + ' for ' + path.split('/').at(-1)).toBe(true)
+    return (await response.json()).data
+  }
+  const published = await page.request.get(origin + '/api/v1/school/feedback/student')
+  expect(published.ok()).toBe(true)
+  const source = (await published.json()).data.items[0]
+  expect(source?.status).toBe('PUBLISHED')
+  const receipt = await post('/feedback-questions/' + source.feedback_ref, {
+    content_revision: source.content_revision, question: '合成流程验证，请协助核对反馈中的活动安排',
+  })
+  expect(receipt.source).toBe('STUDENT_REQUEST')
+  const casePath = '/cases/' + receipt.case_ref
+  await chooseRole(page, 'PSYCHOLOGICAL_SPECIALIST', '/specialist/workspace')
+  const triaged = await post(casePath + '/transitions', { expected_version: receipt.state_version, target_status: 'TRIAGED' })
+  const planned = await post(casePath + '/transitions', {
+    expected_version: triaged.state_version, target_status: 'PLANNED', plan: '合成计划，核对活动通知和时间',
+  })
+  const assignees = await page.request.get(origin + support + casePath + '/assignees')
+  expect(assignees.ok()).toBe(true)
+  expect((await assignees.json()).data.items).toContainEqual(expect.objectContaining({ teacher_user_id: teacher }))
+  const instruction = '合成任务 ' + randomUUID().slice(0, 8) + '，核对活动通知是否已转达'
+  const assigned = await post(casePath + '/actions', {
+    expected_version: planned.state_version, target: 'TEACHER', teacher_user_id: teacher,
+    instructions: instruction, due_at: new Date(Date.now() + 86_400_000).toISOString(),
+  })
+  const task = assigned.actions.find((action: { instructions: string }) => action.instructions === instruction)
+  expect(task.status).toBe('PENDING')
+
+  await chooseRole(page, 'TEACHER', '/teacher/workspace')
+  const originalList = await page.request.get(origin + support + '/actions?limit=50')
+  expect(originalList.ok()).toBe(true)
+  expect((await originalList.json()).data.items).toContainEqual(expect.objectContaining({
+    action_ref: task.action_ref, case_ref: receipt.case_ref, status: 'PENDING', instructions: instruction,
+  }))
+  const events = await ask(page, '心理老师交给我的跟进里，哪些还需要我交反馈？', '发送任务')
+  const list = events.find((event) => event.view?.kind === 'teacher_followups')?.view
+  expect(list.query.status).toBe('open')
+  const index = list.items.findIndex((item: { action_ref: string }) => item.action_ref === task.action_ref)
+  expect(index).toBeGreaterThanOrEqual(0)
+  expect(list.items[index]).toMatchObject({ case_ref: receipt.case_ref, status: 'PENDING' })
+  expect(JSON.stringify(events)).not.toContain(instruction)
+  await page.reload()
+  const detail = page.waitForResponse((response) => response.url().endsWith(support + casePath))
+  const card = page.getByRole('region', { name: '交给我的跟进任务' }).last()
+  await card.getByRole('button', { name: '查看第 ' + (index + list.query.offset + 1) + ' 项跟进任务' }).click()
+  expect((await detail).ok()).toBe(true)
+  await expect(page.getByText(instruction, { exact: true })).toBeVisible()
+  const feedback = '合成反馈，已核对通知与活动时间'
+  await page.getByRole('textbox', { name: '执行反馈' }).fill(feedback)
+  const feedbackPath = '/actions/' + task.action_ref + '/feedback'
+  const sent = page.waitForResponse((response) => response.url().endsWith(feedbackPath))
+  await page.getByRole('button', { name: '提交跟进反馈' }).click()
+  const write = await sent
+  expect(write.ok()).toBe(true)
+  expect((await write.json()).data).toMatchObject({ status: 'SUBMITTED', feedback })
+  await expect(page.getByText(feedback, { exact: true })).toBeVisible()
+
+  await chooseRole(page, 'PSYCHOLOGICAL_SPECIALIST', '/specialist/workspace')
+  const read = await page.request.get(origin + support + casePath)
+  expect(read.ok()).toBe(true)
+  const current = (await read.json()).data.actions.find((action: { action_ref: string }) => action.action_ref === task.action_ref)
+  expect(current).toMatchObject({ status: 'SUBMITTED', feedback })
+  const accepted = await post(feedbackPath, { expected_version: current.version, outcome: 'ACCEPTED' })
+  expect(accepted.status).toBe('ACCEPTED')
+  await chooseRole(page, 'TEACHER', '/teacher/workspace')
+  const rechecked = await ask(page, '查看已被心理老师确认的跟进反馈', '发送任务')
+  const confirmed = rechecked.find((event) => event.view?.kind === 'teacher_followups')?.view
+  expect(confirmed.query.status).toBe('ACCEPTED')
+  expect(confirmed.items).toContainEqual(expect.objectContaining({ action_ref: task.action_ref, status: 'ACCEPTED' }))
+  expect(JSON.stringify(rechecked)).not.toContain(feedback)
+  await chooseRole(page, 'STUDENT', '/student/workspace')
+  const studentRead = await page.request.get(origin + support + casePath)
+  expect(studentRead.ok()).toBe(true)
+  expect((await studentRead.json()).data.actions).toEqual([])
+})
+
 test('a specialist sees real pending review counts and opens the assigned task from chat', async ({ page }) => {
   test.skip(process.env.PSYNOVA_AGENT_QA_REVIEW_PENDING !== '1', 'Requires a pending assigned review fixture')
   test.setTimeout(180_000)

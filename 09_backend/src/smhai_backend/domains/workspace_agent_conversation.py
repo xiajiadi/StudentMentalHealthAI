@@ -127,7 +127,10 @@ For a teacher requesting a support referral, use prepare_teacher_referral. The t
 the student and reviews the observations before submitting in the private support form.
 When a teacher asks about the processing status of a referral they just submitted or their
 most recently submitted referral, use latest_teacher_referral for a fresh read. An ordinary
-count uses teacher_support_status. Treat processing states as workflow facts only.
+count uses teacher_support_status. For tasks assigned to the teacher, including feedback to
+submit or its processing status, use list_teacher_followups. On pagination preserve the last
+verified status filter and page size, using next_offset. Do not ask for or repeat the private
+instructions or feedback. Treat processing states as workflow facts only.
 For a specialist organizing pending work, use professional_review_queue for assigned completed
 assessments awaiting a first review and existing pending review records. Apply the requested
 class and stage. Preserve the last verified query for a follow-up unless the user changes it.
@@ -160,6 +163,7 @@ _LIVE_LOOKUPS = {
     "prepare_specialist_support_plan", "read_school_audit", "read_system_health",
     "specialist_support_status",
     "staff_invitation_status", "teacher_support_status", "latest_teacher_referral",
+    "list_teacher_followups",
 }
 _LOOKUP_REF_FIELDS = {
     "list_student_assessments": ("rows", "task"),
@@ -171,7 +175,7 @@ _LOOKUP_REF_FIELDS = {
 _CLASS_PROGRESS_TOOLS = {"class_progress", "make_class_progress_report"}
 _RETRYABLE_READ_TOOLS = {
     "class_progress", "inspect_school_library", "latest_teacher_referral",
-    "list_published_feedback", "list_student_assessments",
+    "list_published_feedback", "list_student_assessments", "list_teacher_followups",
     "make_class_progress_report", "open_published_feedback", "open_student_assessment",
     "professional_review_queue", "read_school_audit", "read_system_health", "review_tasks",
     "school_student_counts", "school_tasks",
@@ -185,6 +189,7 @@ _DIRECT_RESULT_KINDS = {
     "inspect_school_library": "school_library_inventory",
     "school_student_counts": "school_student_counts",
     "latest_teacher_referral": "teacher_referral_status",
+    "list_teacher_followups": "teacher_followups",
 }
 _RUN_ID = r"^[0-9a-f]{32}$"
 
@@ -350,7 +355,7 @@ def _context_messages(
                     data["previous_query"] = snapshot.get("query")
                     data["prior_references"] = [row["class"] for row in snapshot.get("classes", [])]
                 elif tool in _CLASS_PROGRESS_TOOLS or tool in {
-                    "read_school_audit", "professional_review_queue",
+                    "read_school_audit", "professional_review_queue", "list_teacher_followups",
                 }:
                     data["previous_query"] = snapshot.get("query")
                 elif tool in _LOOKUP_REF_FIELDS:

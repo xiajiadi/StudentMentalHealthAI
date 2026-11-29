@@ -14,6 +14,9 @@ from .schemas import (
     SupportActionDto,
     SupportActionFeedbackRequest,
     SupportActionPageDto,
+    SupportActionStatus,
+    SupportActionSummaryDto,
+    SupportActionSummaryPageDto,
     SupportAssigneeDto,
     SupportAssigneeListDto,
     SupportCaseCreateRequest,
@@ -271,6 +274,19 @@ class SchoolSupportService:
         )
         page = self._project_page(SupportCasePageDto, SupportCaseSummaryDto, result, limit=1)
         return SupportCaseSummaryDto.model_validate(page["items"][0]) if page["items"] else None
+
+    async def list_teacher_action_summaries(
+        self, actor: Actor, *, statuses: tuple[SupportActionStatus, ...], offset: int, limit: int,
+    ) -> SupportActionSummaryPageDto:
+        self._require_school_actor(actor, BackendRole.TEACHER)
+        self._pagination(offset, limit)
+        result = await self._port().support_list_actions(
+            actor, offset=offset, limit=limit, statuses=statuses, summary_only=True,
+        )
+        page = self._project_page(
+            SupportActionSummaryPageDto, SupportActionSummaryDto, result, limit=limit,
+        )
+        return SupportActionSummaryPageDto.model_validate(page)
 
     async def get_case(self, actor: Actor, case_ref: str):
         self._require_school_actor(

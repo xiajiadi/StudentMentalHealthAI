@@ -15,10 +15,11 @@ import {
   supportPageSize, supportRequestKey, type SupportAction, type SupportCase, type TeacherReferral,
 } from '@/services/school-support'
 
-const { audience, initialReferral, initialCaseRef, preparePlan, openLatestPlan } = defineProps<{
+const { audience, initialReferral, initialCaseRef, initialActionRef, preparePlan, openLatestPlan } = defineProps<{
   audience: 'student' | 'teacher' | 'specialist'
   initialReferral?: TeacherReferral
   initialCaseRef?: string
+  initialActionRef?: string
   preparePlan?: boolean
   openLatestPlan?: boolean
 }>()
@@ -71,7 +72,10 @@ const feedback = ref<Record<string, string>>({})
 const retry = ref<(() => void) | null>(null)
 const locked = computed(() => loading.value || detailLoading.value || busy.value || Boolean(retry.value))
 const planningOnly = computed(() => audience === 'specialist' && Boolean(openLatestPlan))
-const actionItems = computed(() => initialCaseRef ? current.value?.actions : actions.value?.items)
+const actionItems = computed(() => {
+  if (!initialCaseRef) return actions.value?.items
+  return initialActionRef ? current.value?.actions.filter((item) => item.actionRef === initialActionRef) : current.value?.actions
+})
 const student = computed(() => students.value.find((entry) => JSON.stringify([entry.classRef, entry.studentRef]) === studentKey.value))
 const studentOptions = computed(() => students.value.map((entry) => ({
   value: JSON.stringify([entry.classRef, entry.studentRef]),
@@ -331,7 +335,7 @@ onScopeDispose(() => { live = false })
     <AppStatusCallout v-else-if="detailError" tone="attention" title="无法读取请求详情" :body="detailError">
       <AppButton variant="secondary" :disabled="locked" @click="openCase(selected)">重新加载详情</AppButton>
     </AppStatusCallout>
-    <AppCard v-else-if="current">
+    <AppCard v-else-if="current && !initialActionRef">
       <section class="school-support__panel">
         <h2>{{ supportCategories[current.category] }} · {{ supportCaseStates[current.status] }}</h2>
         <AppButton v-if="initialCaseRef" variant="secondary" :disabled="locked" @click="openCase(selected)">刷新转介状态</AppButton>
@@ -404,9 +408,12 @@ onScopeDispose(() => { live = false })
     </AppCard>
     <AppCard v-if="audience !== 'specialist' && (!initialCaseRef || current)">
       <section class="school-support__panel">
-        <h2>交给我的跟进任务</h2>
+        <h2>{{ initialActionRef ? '跟进任务详情' : '交给我的跟进任务' }}</h2>
+        <AppButton v-if="initialActionRef" variant="secondary" :disabled="locked" @click="openCase(selected)">刷新跟进状态</AppButton>
         <p v-if="loading" role="status">正在读取跟进任务。</p>
-        <p v-else-if="actionItems?.length === 0">{{ initialCaseRef ? '这条转介暂无交给你的跟进任务' : '当前页没有跟进任务。' }}</p>
+        <p v-else-if="actionItems?.length === 0">
+          {{ initialActionRef ? '这项跟进任务当前不可查看' : initialCaseRef ? '这条转介暂无交给你的跟进任务' : '当前页没有跟进任务' }}
+        </p>
         <section v-for="action in actionItems ?? []" :key="action.actionRef" class="school-support__panel">
           <h3>{{ supportActionStates[action.status] }} · {{ action.actionRef.slice(-8) }}</h3>
           <p v-if="action.dueAt">截止 {{ dateFormatter.format(new Date(action.dueAt)) }}</p>

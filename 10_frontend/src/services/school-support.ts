@@ -31,7 +31,7 @@ export const supportActionStates = {
 type Category = keyof typeof supportCategories
 export type CaseStatus = keyof typeof supportCaseStates
 export type TeacherReferral = { category_code: Category; observation: string }
-type ActionStatus = keyof typeof supportActionStates
+export type ActionStatus = keyof typeof supportActionStates
 type Row = Record<string, unknown>
 
 const invalid = () => new RealApiError('API_INVALID_RESPONSE', '学校支持服务返回了无法识别的数据。')

@@ -1019,7 +1019,13 @@ class SchoolSupportPersistenceAdapter:
             }
 
     async def support_list_actions(
-        self, actor: Any, *, offset: int, limit: int
+        self,
+        actor: Any,
+        *,
+        offset: int,
+        limit: int,
+        statuses: tuple[str, ...] = (),
+        summary_only: bool = False,
     ) -> dict[str, Any]:
         from sqlalchemy import and_, func
 
@@ -1051,6 +1057,8 @@ class SchoolSupportPersistenceAdapter:
                 )
             else:
                 raise error(ErrorCode.FORBIDDEN, detail="access denied")
+            if statuses:
+                condition = and_(condition, m.SchoolSupportAction.status.in_(statuses))
             join_condition = and_(
                 m.SchoolSupportAction.case_id == m.SchoolSupportCase.id,
                 m.SchoolSupportAction.school_id == m.SchoolSupportCase.school_id,
@@ -1061,13 +1069,16 @@ class SchoolSupportPersistenceAdapter:
                 .join(m.SchoolSupportCase, join_condition)
                 .where(condition)
             )
+            columns = (
+                (m.SchoolSupportAction.action_ref, m.SchoolSupportCase.case_ref,
+                 m.SchoolSupportAction.status, m.SchoolSupportAction.due_at)
+                if summary_only else (m.SchoolSupportAction, m.SchoolSupportCase.case_ref)
+            )
             rows = list(
                 (
                     await uow.session.execute(
-                        self._select(
-                            m.SchoolSupportAction,
-                            m.SchoolSupportCase.case_ref,
-                        )
+                        self._select(*columns)
+                        .select_from(m.SchoolSupportAction)
                         .join(m.SchoolSupportCase, join_condition)
                         .where(condition)
                         .order_by(
@@ -1080,6 +1091,8 @@ class SchoolSupportPersistenceAdapter:
                     )
                 ).all()
             )
+            if summary_only:
+                return {"items": [dict(row._mapping) for row in rows], "total": int(total or 0)}
             return {
                 "items": [
                     await self._action_projection(

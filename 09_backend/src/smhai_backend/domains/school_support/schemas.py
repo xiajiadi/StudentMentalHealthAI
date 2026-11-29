@@ -195,6 +195,18 @@ class SupportActionPageDto(SupportModel):
     total: StrictInt = Field(ge=0)
 
 
+class SupportActionSummaryDto(_SupportOutput):
+    action_ref: StrictStr = Field(min_length=1, max_length=128)
+    case_ref: StrictStr = Field(min_length=1, max_length=128)
+    status: SupportActionStatus
+    due_at: datetime | None
+
+
+class SupportActionSummaryPageDto(SupportModel):
+    items: list[SupportActionSummaryDto]
+    total: StrictInt = Field(ge=0)
+
+
 class SupportCaseDetailDto(SupportCaseSummaryDto):
     student_ref: StrictStr | None = Field(default=None, min_length=1, max_length=128)
     class_ref: StrictStr | None = Field(default=None, min_length=1, max_length=128)

@@ -4,7 +4,7 @@ import { realApiProvider } from './real-api'
 import type { SchoolOperationsAuditCategory, SchoolOperationsAuditEvent } from '@/api/client'
 import type { RosterKind } from './school-roster-file'
 import type { WorkspaceTableSummary } from './workspace-table'
-import type { CaseStatus, TeacherReferral } from './school-support'
+import type { ActionStatus, CaseStatus, TeacherReferral } from './school-support'
 
 export type EducationTopic = 'weekly_plan' | 'small_steps' | 'study_stress'
 
@@ -125,6 +125,12 @@ export type WorkspaceAgentView =
       created_at: string
       updated_at: string
     } | null
+  }
+  | {
+    kind: 'teacher_followups'
+    items: { action_ref: string; case_ref: string; status: ActionStatus; due_at: string | null }[]
+    total: number
+    query: { status: 'open' | 'all' | ActionStatus; offset: number; limit: number; next_offset: number | null }
   }
   | { kind: 'teacher_support_status' | 'specialist_support_status' | 'specialist_support_plan'; total: number; shown: number; counts: Partial<Record<CaseStatus, number>> }
   | { kind: 'latest_specialist_support_plan'; triaged_count: number }
