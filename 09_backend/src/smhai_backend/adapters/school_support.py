@@ -918,7 +918,13 @@ class SchoolSupportPersistenceAdapter:
             return self._summary(case)
 
     async def support_list_cases(
-        self, actor: Any, *, offset: int, limit: int, triaged_only: bool = False
+        self,
+        actor: Any,
+        *,
+        offset: int,
+        limit: int,
+        triaged_only: bool = False,
+        own_referrals_only: bool = False,
     ) -> dict[str, Any]:
         from sqlalchemy import and_, exists, func, or_, select
 
@@ -927,16 +933,21 @@ class SchoolSupportPersistenceAdapter:
             m = self._db_models
             if triaged_only and actor.role is not BackendRole.PSYCHOLOGICAL_SPECIALIST:
                 raise error(ErrorCode.FORBIDDEN, detail="specialist role required")
+            if own_referrals_only and actor.role is not BackendRole.TEACHER:
+                raise error(ErrorCode.FORBIDDEN, detail="teacher role required")
             if actor.role is BackendRole.TEACHER:
                 _account_id, role_id = await self._require_actor(uow, actor, "teacher", now)
                 class_ids = await self._teacher_class_ids(uow, role_id, now)
                 if not class_ids:
                     return {"items": [], "total": 0}
-                condition = and_(
-                    m.SchoolSupportCase.school_id == actor.school_id,
-                    m.SchoolSupportCase.class_id.in_(tuple(class_ids)),
-                    or_(
-                        m.SchoolSupportCase.created_by_membership_role_id == role_id,
+                created_by_teacher = m.SchoolSupportCase.created_by_membership_role_id == role_id
+                if own_referrals_only:
+                    visibility = and_(
+                        created_by_teacher, m.SchoolSupportCase.source_type == "TEACHER"
+                    )
+                else:
+                    visibility = or_(
+                        created_by_teacher,
                         exists(
                             select(m.SchoolSupportAction.id).where(
                                 m.SchoolSupportAction.case_id
@@ -947,7 +958,11 @@ class SchoolSupportPersistenceAdapter:
                                 == role_id,
                             )
                         ),
-                    ),
+                    )
+                condition = and_(
+                    m.SchoolSupportCase.school_id == actor.school_id,
+                    m.SchoolSupportCase.class_id.in_(tuple(class_ids)),
+                    visibility,
                 )
             elif actor.role is BackendRole.STUDENT:
                 await self._require_actor(uow, actor, "student", now)

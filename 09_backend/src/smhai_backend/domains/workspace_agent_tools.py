@@ -262,6 +262,15 @@ TOOLS = {
         "on the newest page. The private support workbench can show the individual records.",
         (TEACHER,),
     ),
+    "latest_teacher_referral": Tool(
+        "核对本人最近提交的转介",
+        "Read the current processing status of the most recent support referral submitted by "
+        "the teacher. Use when asked about their latest or just-submitted referral. The result "
+        "card opens that case and any assigned follow-up privately. Use teacher_support_status "
+        "for counts, and ask for clarification on an unspecified older or individual referral.",
+        (TEACHER,),
+        DirectResult,
+    ),
     "review_tasks": Tool(
         "查询专业复核任务",
         "List tasks the specialist is authorized to review, without results.",
@@ -723,6 +732,21 @@ async def execute_tool(
         )
     if name == "professional_review_queue" and isinstance(arguments, ReviewQueue):
         return await _review_queue(container.professional_reviews, actor, arguments)
+    if name == "latest_teacher_referral":
+        if container.school_support is None:
+            raise error(ErrorCode.DEPENDENCY_UNAVAILABLE, detail="school support is unavailable")
+        latest = await container.school_support.latest_teacher_referral(actor)
+        if latest is None:
+            return {"kind": "teacher_referral_status", "referral": None}, {"found": False}
+        return (
+            {
+                "kind": "teacher_referral_status",
+                "referral": latest.model_dump(mode="json", include={
+                    "case_ref", "category_code", "status", "created_at", "updated_at",
+                }),
+            },
+            {"found": True, "status": latest.status},
+        )
     if name in {
         "teacher_support_status", "specialist_support_status", "prepare_specialist_support_plan",
     }:

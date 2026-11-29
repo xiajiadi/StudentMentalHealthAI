@@ -116,6 +116,16 @@ export type WorkspaceAgentView =
   | { kind: 'cat_inspection'; item_count: number; dimension_count: number; attachment_has_config: boolean }
   | { kind: 'cat_drafts' | 'cat_handoffs'; drafts: CatDraft[] }
   | ({ kind: 'teacher_referral' } & TeacherReferral)
+  | {
+    kind: 'teacher_referral_status'
+    referral: {
+      case_ref: string
+      category_code: TeacherReferral['category_code']
+      status: CaseStatus
+      created_at: string
+      updated_at: string
+    } | null
+  }
   | { kind: 'teacher_support_status' | 'specialist_support_status' | 'specialist_support_plan'; total: number; shown: number; counts: Partial<Record<CaseStatus, number>> }
   | { kind: 'latest_specialist_support_plan'; triaged_count: number }
   | {

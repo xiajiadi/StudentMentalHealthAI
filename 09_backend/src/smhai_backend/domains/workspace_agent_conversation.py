@@ -125,6 +125,9 @@ read_system_health. For audit follow-ups, keep the previous category and page si
 changes them. Only the currently queried page supports statements about the records shown.
 For a teacher requesting a support referral, use prepare_teacher_referral. The teacher selects
 the student and reviews the observations before submitting in the private support form.
+When a teacher asks about the processing status of a referral they just submitted or their
+most recently submitted referral, use latest_teacher_referral for a fresh read. An ordinary
+count uses teacher_support_status. Treat processing states as workflow facts only.
 For a specialist organizing pending work, use professional_review_queue for assigned completed
 assessments awaiting a first review and existing pending review records. Apply the requested
 class and stage. Preserve the last verified query for a follow-up unless the user changes it.
@@ -156,7 +159,7 @@ _LIVE_LOOKUPS = {
     "professional_review_queue", "review_tasks", "school_student_counts", "school_tasks",
     "prepare_specialist_support_plan", "read_school_audit", "read_system_health",
     "specialist_support_status",
-    "staff_invitation_status", "teacher_support_status",
+    "staff_invitation_status", "teacher_support_status", "latest_teacher_referral",
 }
 _LOOKUP_REF_FIELDS = {
     "list_student_assessments": ("rows", "task"),
@@ -167,8 +170,8 @@ _LOOKUP_REF_FIELDS = {
 }
 _CLASS_PROGRESS_TOOLS = {"class_progress", "make_class_progress_report"}
 _RETRYABLE_READ_TOOLS = {
-    "class_progress", "inspect_school_library", "list_published_feedback",
-    "list_student_assessments",
+    "class_progress", "inspect_school_library", "latest_teacher_referral",
+    "list_published_feedback", "list_student_assessments",
     "make_class_progress_report", "open_published_feedback", "open_student_assessment",
     "professional_review_queue", "read_school_audit", "read_system_health", "review_tasks",
     "school_student_counts", "school_tasks",
@@ -181,6 +184,7 @@ _DIRECT_RESULT_KINDS = {
     "make_class_progress_report": "class_progress",
     "inspect_school_library": "school_library_inventory",
     "school_student_counts": "school_student_counts",
+    "latest_teacher_referral": "teacher_referral_status",
 }
 _RUN_ID = r"^[0-9a-f]{32}$"
 

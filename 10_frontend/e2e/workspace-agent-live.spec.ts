@@ -2392,9 +2392,9 @@ test('a roster creates real synthetic accounts and returns a credential download
   expect(directory.members.some((row: { display_name: string }) => row.display_name === studentName)).toBe(true)
 })
 
-test('a teacher edits a referral draft and confirms a real support request', async ({ page }) => {
+test('a teacher edits a referral draft and follows its real processing status', async ({ page }) => {
   test.skip(process.env.PSYNOVA_AGENT_QA_WRITE !== '1', 'Requires a dedicated synthetic school')
-  test.setTimeout(240_000)
+  test.setTimeout(300_000)
   await signIn(page)
   await chooseRole(page, 'TEACHER', '/teacher/workspace')
   const prepared = await ask(page, '请根据这条合成观察准备同伴相处转介草案：这位同学近两次小组讨论都坐在一旁，没有参与讨论。', '发送任务')
@@ -2417,7 +2417,7 @@ test('a teacher edits a referral draft and confirms a real support request', asy
   const receipt = await created
   expect(receipt.status()).toBe(201)
   expect(receipt.request().postDataJSON()).toMatchObject({ content: edited, category_code: 'PEER_RELATION' })
-  const { case_ref: caseRef, status } = (await receipt.json()).data
+  const { case_ref: caseRef, status, state_version: version } = (await receipt.json()).data
   expect(status).toBe('SUBMITTED')
   const actual = await page.request.get(origin + '/api/v1/school/support/cases')
   expect(actual.ok()).toBe(true)
@@ -2426,6 +2426,34 @@ test('a teacher edits a referral draft and confirms a real support request', asy
   expect(checked.find((event) => event.view?.kind === 'teacher_support_status')?.view).toMatchObject({
     counts: { SUBMITTED: expect.any(Number) },
   })
+  const latest = await ask(page, '我刚交的那条转介，现在有人受理了吗？', '发送任务', false)
+  expect(latest.find((event) => event.view?.kind === 'teacher_referral_status')?.view.referral)
+    .toMatchObject({ case_ref: caseRef, status: 'SUBMITTED' })
+  expect(JSON.stringify(latest)).not.toContain(edited)
+  await page.reload()
+  const detailPath = '/api/v1/school/support/cases/' + caseRef
+  const detailRead = page.waitForResponse((response) => response.url().endsWith(detailPath))
+  await page.getByRole('button', { name: '查看这条转介及跟进' }).last().click()
+  expect((await detailRead).ok()).toBe(true)
+  await expect(page.getByRole('heading', { name: '同伴相处 · 待受理' })).toBeVisible()
+  await expect(page.getByText(edited, { exact: true })).toBeVisible()
+
+  await chooseRole(page, 'PSYCHOLOGICAL_SPECIALIST', '/specialist/workspace')
+  const csrf = await page.request.get(origin + '/api/v1/auth/csrf')
+  const accepted = await page.request.post(origin + detailPath + '/transitions', {
+    headers: {
+      Origin: origin!, 'X-CSRF-Token': (await csrf.json()).data.csrf_token,
+      'Idempotency-Key': 'qa-support-triage-' + randomUUID(),
+    },
+    data: { expected_version: version, target_status: 'TRIAGED' },
+  })
+  expect(accepted.ok()).toBe(true)
+  await chooseRole(page, 'TEACHER', '/teacher/workspace')
+  const rechecked = await ask(page, '再查一下我最后提交的转介进展', '发送任务')
+  expect(rechecked.find((event) => event.view?.kind === 'teacher_referral_status')?.view.referral)
+    .toMatchObject({ case_ref: caseRef, status: 'TRIAGED' })
+  const latestCard = page.getByRole('region', { name: '最近提交的转介' }).last()
+  await expect(latestCard.getByText('同伴相处 · 已受理', { exact: true })).toBeVisible()
 })
 
 test('a specialist sees real pending review counts and opens the assigned task from chat', async ({ page }) => {

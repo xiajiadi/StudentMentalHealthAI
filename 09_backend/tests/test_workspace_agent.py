@@ -1903,6 +1903,64 @@ async def test_teacher_referral_draft_is_private_and_does_not_submit(
     )
 
 
+async def test_teacher_latest_referral_is_read_again_without_exposing_case_details(
+    client, app, model_lane, monkeypatch
+):
+    from smhai_backend.domains.school_support.schemas import SupportCaseSummaryDto
+
+    model, _ = model_lane
+    now = datetime.now(UTC)
+    latest = SupportCaseSummaryDto(
+        case_ref="SSC_private_fixture",
+        source="TEACHER_REFERRAL",
+        category_code="PEER_RELATION",
+        status="SUBMITTED",
+        state_version=1,
+        created_at=now,
+        updated_at=now,
+    )
+    support = SimpleNamespace(latest_teacher_referral=AsyncMock(side_effect=[
+        latest, latest.model_copy(update={"status": "TRIAGED", "state_version": 2}), None,
+    ]))
+    monkeypatch.setattr(app.state.container, "school_support", support)
+    expected = [
+        {"found": True, "status": "SUBMITTED"},
+        {"found": True, "status": "TRIAGED"},
+        {"found": False},
+    ]
+    projections = []
+
+    async def model_step(messages, definitions, _context):
+        names = {entry["function"]["name"] for entry in definitions}
+        if messages[-1]["role"] != "tool":
+            assert "latest_teacher_referral" in names
+            return assistant_step(tool="latest_teacher_referral")
+        projections.append(json.loads(messages[-1]["content"]))
+        return assistant_step(text="已查询最新处理状态")
+
+    model.side_effect = model_step
+    headers = await login(client)
+    await select(client, headers, "TEACHER")
+    turns = ("查我最近提交的转介", "它现在处理到哪了？", "再核对一次")
+    views = []
+    for text in turns:
+        response = await client.post(
+            f"{BASE}/conversation/turn",
+            headers=headers,
+            json={"text": text, "synthetic_only": True},
+        )
+        events = [json.loads(line) for line in response.text.splitlines()]
+        assert events[-1]["status"] == "completed"
+        views.append(next(event["view"] for event in events if event["type"] == "tool_result"))
+    assert projections == expected
+    assert [view["referral"]["status"] for view in views[:2]] == ["SUBMITTED", "TRIAGED"]
+    assert all(view["referral"]["case_ref"] == latest.case_ref for view in views[:2])
+    assert views[-1] == {"kind": "teacher_referral_status", "referral": None}
+    assert all(
+        call.args[0].school_ref == FIRST for call in support.latest_teacher_referral.await_args_list
+    )
+
+
 async def test_specialist_review_queue_only_exposes_workflow_counts_to_model(
     client, app, model_lane, monkeypatch
 ):
