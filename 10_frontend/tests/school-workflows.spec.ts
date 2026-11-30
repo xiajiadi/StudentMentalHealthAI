@@ -287,6 +287,7 @@ describe('学校测评任务页面', () => {
   })
 
   it('saved-version publication pages metadata and binds only the selected activation', async () => {
+    const localOpenTime = '2026-10-15T09:00'
     const earlierActivation = {
       ...eligibleActivation,
       activation_ref: 'CACT_87654321-4321-4321-4321-210987654321',
@@ -311,12 +312,12 @@ describe('学校测评任务页面', () => {
     expect(wrapper.text()).not.toContain(eligibleActivation.activation_ref)
     await chooseAppSelect(wrapper, '#school-task-activation', '合成方案 v2，合成题库 v3')
     await wrapper.get('.school-task-step-actions button:last-child').trigger('click')
-    await wrapper.get('#school-task-opens').setValue('2026-10-15T09:00')
+    await wrapper.get('#school-task-opens').setValue(localOpenTime)
     await wrapper.get('.school-task-step-actions button:last-child').trigger('click')
     await wrapper.get('.school-form--dates').trigger('submit')
     await flushPromises()
     expect(api.publishSchoolTask).toHaveBeenCalledWith(
-      task.class_ref, '2026-10-15T01:00:00.000Z', null, eligibleActivation.activation_ref,
+      task.class_ref, new Date(localOpenTime).toISOString(), null, eligibleActivation.activation_ref,
     )
     expect(wrapper.text()).toContain('绑定 合成方案 v2')
     wrapper.unmount()
