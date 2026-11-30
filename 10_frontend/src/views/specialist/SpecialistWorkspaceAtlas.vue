@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global Event, EventTarget, HTMLInputElement, KeyboardEvent, requestAnimationFrame */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {

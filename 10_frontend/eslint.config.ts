@@ -6,7 +6,7 @@ import vueParser from 'vue-eslint-parser'
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'reports/artifacts/**', 'src/api/generated/**'],
+    ignores: ['dist/**', 'node_modules/**', 'reports/artifacts/**', 'src/api/generated/**', 'scripts/start-teacher-preview.mjs'],
   },
   eslint.configs.recommended,
   ...vue.configs['flat/recommended'],

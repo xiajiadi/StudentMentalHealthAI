@@ -102,6 +102,7 @@ function summary(data: Row) {
   if (data.source !== 'TEACHER_REFERRAL' && data.source !== 'STUDENT_REQUEST') throw invalid()
   return {
     caseRef: reference(data.case_ref, casePattern),
+    source: data.source,
     category: choice(data.category_code, supportCategories),
     status: choice(data.status, supportCaseStates),
     version: version(data.state_version),

@@ -11,7 +11,7 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "verbatimModuleSyntax": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
     "baseUrl": ".",
     "paths": { "@/*": ["./src/*"] }

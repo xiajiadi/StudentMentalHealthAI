@@ -149,7 +149,7 @@ function mapSummary(value: unknown, expectedTaskRef: string): ResearchEducationI
     REVOKED: [2, 3],
   }
   if (taskRef !== expectedTaskRef || !jobRefPattern.test(jobRef)
-    || typeof status !== 'string' || !(status in versions)
+    || typeof status !== 'string' || !Object.hasOwn(versions, status)
     || !Number.isSafeInteger(stateVersion) || !versions[status]?.includes(stateVersion as number)
     || !Array.isArray(reasons) || reasons.length !== 1 || reasons[0] !== 'CONTENT_CONTROVERSIAL'
     || source.purpose !== 'RESEARCH_SIMULATION' || source.research_only !== true
@@ -162,12 +162,12 @@ function mapSummary(value: unknown, expectedTaskRef: string): ResearchEducationI
   if (Date.parse(expiresAt) <= Date.parse(createdAt) || Date.parse(updatedAt) < Date.parse(createdAt)) {
     return invalid(message)
   }
-  return Object.freeze({
+  return Object.freeze<ResearchEducationInputReviewSummary>({
     input_review_ref: inputReviewRef,
     job_ref: jobRef,
     task_ref: taskRef,
     session_ref: sessionRef,
-    status,
+    status: status as ResearchEducationInputReviewStatus,
     state_version: stateVersion as number,
     expires_at: expiresAt,
     created_at: createdAt,

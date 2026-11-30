@@ -24,7 +24,7 @@ uv sync --extra runtime --extra test
 ```
 
 Model weights are not part of the module. The provider uses `HF_HOME` when it
-is set; on this machine it is configured under `D:\Dev\caches\huggingface`.
+is set. Configure it to use a local cache outside the repository.
 If BGE-M3 or the reranker cannot load, the module reports that integration as
 pending/blocked and keeps deterministic mocks only for unit tests.
 
@@ -43,9 +43,6 @@ the synthetic M0 demo export.
 .venv\Scripts\python.exe -m rag_engine.cli --help
 ```
 
-The exact Round 1 commands and results are recorded in
-`reports/RAG_ROUND1_ACCEPTANCE.md` after execution.
-
 ## Contract boundary
 
 The root `knowledge.v1`, `assessment.v1`, `config.v1`, `logging.v1`, and API
@@ -54,6 +51,4 @@ models and are not written back into the frozen schemas.
 
 See:
 
-- [RAG_TECHNICAL_DECISION_V1.md](RAG_TECHNICAL_DECISION_V1.md)
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- [TASK.md](TASK.md)

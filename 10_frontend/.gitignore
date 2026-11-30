@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+reports/artifacts/
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example

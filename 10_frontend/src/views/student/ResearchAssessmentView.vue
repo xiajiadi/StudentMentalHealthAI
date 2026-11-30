@@ -28,7 +28,7 @@ const errorMessage = ref('')
 const generation = ref(0)
 const startIdempotencyKey = ref('')
 const pendingAnswer = ref<{ input: ResearchAnswerInput; idempotencyKey: string } | null>(null)
-let receiptLookupController: ReturnType<typeof globalThis.AbortController> | null = null
+let receiptLookupController: InstanceType<typeof globalThis.AbortController> | null = null
 
 const taskRef = computed(() => typeof route.params.taskRef === 'string' ? route.params.taskRef : '')
 const sessionRef = computed(() => typeof route.params.sessionRef === 'string' ? route.params.sessionRef : '')

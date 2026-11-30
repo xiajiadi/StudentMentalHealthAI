@@ -90,7 +90,7 @@ function updateValue(value: unknown) {
 
 <template>
   <ComboboxRoot
-    v-if="searchable" :model-value="model === '' ? emptySelectOption : model" :open="open"
+    v-if="searchable" :model-value="model === '' ? emptySelectOption : model ?? undefined" :open="open"
     :disabled="disabled" :multiple="multiple" :required="required" ignore-filter open-on-focus open-on-click
     @update:model-value="updateValue" @update:open="updateOpen"
   >
@@ -116,7 +116,7 @@ function updateValue(value: unknown) {
       </ComboboxContent>
     </ComboboxPortal>
   </ComboboxRoot>
-  <SelectRoot v-else :model-value="model === '' ? emptySelectOption : model" :disabled="disabled" :multiple="multiple" :required="required" @update:model-value="updateValue">
+  <SelectRoot v-else :model-value="model === '' ? emptySelectOption : model ?? undefined" :disabled="disabled" :multiple="multiple" :required="required" @update:model-value="updateValue">
     <SelectTrigger v-bind="$attrs" :id="id" type="button" class="app-select" :class="{ 'app-select--login': variant === 'login' }">
       <SelectValue class="app-select__value" :placeholder="placeholder" />
       <ChevronDown class="app-select__arrow" :size="18" aria-hidden="true" />

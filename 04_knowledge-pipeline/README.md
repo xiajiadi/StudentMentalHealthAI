@@ -32,9 +32,6 @@ The command writes contract projections, an audit/review queue,
 `review_status=approved` and `rights_status=verified` are eligible for the
 embedding-ready file. No vector is produced.
 
-## Design and evidence
+## Third-party components
 
-- [KNOWLEDGE_TECHNICAL_DECISION_V1.md](KNOWLEDGE_TECHNICAL_DECISION_V1.md)
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- [reports/KNOWLEDGE_ROUND1_ACCEPTANCE.md](reports/KNOWLEDGE_ROUND1_ACCEPTANCE.md)
-- [reports/MINERU_LICENSE_AND_COMPATIBILITY.md](reports/MINERU_LICENSE_AND_COMPATIBILITY.md)

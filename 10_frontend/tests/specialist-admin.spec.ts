@@ -6,10 +6,12 @@ import AdminWorkspaceView from '@/views/admin/AdminWorkspaceView.vue'
 import SpecialistWorkspaceView from '@/views/specialist/SpecialistWorkspaceView.vue'
 import AdminTaskDispatch from '@/components/school/AdminTaskDispatch.vue'
 import { useSessionStore } from '@/stores/session'
+import type * as GeneratedSdk from '@/api/generated/sdk.gen'
+import type * as RealApi from '@/services/real-api'
 
 const health = vi.hoisted(() => ({ getHealth: vi.fn() }))
 vi.mock('@/api/generated/sdk.gen', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/api/generated/sdk.gen')>(),
+  ...await importOriginal<typeof GeneratedSdk>(),
   getHealth: health.getHealth,
 }))
 
@@ -18,7 +20,7 @@ vi.mock('@/services/mock-api', () => ({ frontendApi: workspaceApi }))
 
 const professionalReviewTransport = vi.hoisted(() => ({ request: vi.fn() }))
 vi.mock('@/services/real-api', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/services/real-api')>(),
+  ...await importOriginal<typeof RealApi>(),
   requestProfessionalReview: professionalReviewTransport.request,
 }))
 

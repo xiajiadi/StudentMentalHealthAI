@@ -191,7 +191,7 @@ watch(filteredTasks, (tasks) => {
 
     <section v-else-if="state === 'error'" class="assessment-state assessment-state--error" role="alert">
       <div><strong>暂时无法读取任务安排</strong><p>{{ displayedErrorMessage }}</p></div>
-      <AppButton variant="secondary" size="sm" @click="refresh">重新读取</AppButton>
+      <AppButton variant="secondary" size="sm" @click="refresh()">重新读取</AppButton>
     </section>
 
     <template v-else>

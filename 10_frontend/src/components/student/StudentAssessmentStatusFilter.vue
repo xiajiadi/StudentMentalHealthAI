@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global HTMLButtonElement */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { studentAssessmentStatusFilters, type StudentAssessmentStatusFilterValue } from './assessment-status-filter'
 

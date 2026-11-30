@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SpecialistCatAssets from '@/components/school/SpecialistCatAssets.vue'
 import { useSessionStore } from '@/stores/session'
+import type * as CatAssetsModule from '@/services/school-cat-assets'
 
 const api = vi.hoisted(() => ({
   getTemplate: vi.fn(), listBanks: vi.fn(), listPlans: vi.fn(), getBank: vi.fn(), getBankVersion: vi.fn(),
@@ -12,7 +13,7 @@ const api = vi.hoisted(() => ({
   listActivations: vi.fn(), createActivation: vi.fn(), revokeActivation: vi.fn(),
 }))
 vi.mock('@/services/school-cat-assets', async (importOriginal) => {
-  const actual = await importOriginal()
+  const actual = await importOriginal<typeof CatAssetsModule>()
   return {
     ...actual,
     schoolCatAssets: api,

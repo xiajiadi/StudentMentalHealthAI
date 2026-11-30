@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global AbortController */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppStatusCallout from '@/components/app/AppStatusCallout.vue'
@@ -65,7 +66,7 @@ const statusLabelFor = (status: string | null | undefined) => {
   return '待开始'
 }
 
-const mergeUnique = <T extends { task_ref?: string; session_ref?: string; feedback_ref?: string }>(
+const mergeUnique = <T extends { task_ref?: string; session_ref?: string | null; feedback_ref?: string }>(
   current: T[], incoming: T[], key: 'task_ref' | 'session_ref' | 'feedback_ref',
 ) => {
   const seen = new Set(current.map((item) => item[key]))

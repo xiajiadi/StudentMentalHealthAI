@@ -1,7 +1,9 @@
 <script setup lang="ts">
+/* global HTMLDivElement */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
-import type { ECharts, EChartsOption } from 'echarts/core'
+import type { ECharts } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import { PieChart } from 'echarts/charts'
 import { CanvasRenderer } from 'echarts/renderers'
 
@@ -35,7 +37,6 @@ const render = () => {
       startAngle: 90,
       clockwise: true,
       avoidLabelOverlap: false,
-      hoverOffset: 0,
       silent: true,
       label: { show: false },
       labelLine: { show: false },

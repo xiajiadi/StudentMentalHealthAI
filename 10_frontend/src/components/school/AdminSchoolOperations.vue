@@ -462,7 +462,7 @@ onBeforeUnmount(() => { disposed = true; activationRequestGeneration += 1 })
                   <AppSelectOption v-for="activation in eligibleActivations" :key="activation.activation_ref" :value="activation.activation_ref">{{ activation.plan_name }} v{{ activation.plan_version_number }}，{{ activation.bank_name }} v{{ activation.bank_version_number }}</AppSelectOption>
                 </AppSelect>
                 <p v-if="activationState === 'ready' && !eligibleActivations.length" class="school-form__hint">当前没有可用于新任务的启用版本。</p>
-                <AppButton v-if="activationHasMore" variant="secondary" size="sm" type="button" :disabled="activationState === 'loading'" @click="loadEligibleActivations(false)">读取更多版本</AppButton>
+                <AppButton v-if="activationHasMore" variant="secondary" size="sm" type="button" @click="loadEligibleActivations(false)">读取更多版本</AppButton>
               </template>
             </div>
           </section>

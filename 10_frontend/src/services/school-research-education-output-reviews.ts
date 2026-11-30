@@ -202,7 +202,7 @@ function mapSummary(value: unknown, expectedTaskRef: string): ResearchEducationO
   if (Date.parse(expiresAt) <= Date.parse(createdAt) || Date.parse(updatedAt) < Date.parse(createdAt)) {
     return invalid(message)
   }
-  return Object.freeze({
+  return Object.freeze<ResearchEducationOutputReviewSummary>({
     output_review_ref: outputReviewRef,
     job_ref: jobRef,
     task_ref: taskRef,
@@ -313,7 +313,7 @@ function mapProvenance(value: unknown): ResearchEducationOutputReviewProvenance 
     || !/^PROMPT_[A-Za-z0-9][A-Za-z0-9_.-]{0,159}$/.test(promptId)) {
     return invalid(message)
   }
-  return Object.freeze({
+  return Object.freeze<ResearchEducationOutputReviewProvenance>({
     generation_id: generationId,
     retrieval_id: retrievalId,
     retrieval_bundle_sha256: hash('retrieval_bundle_sha256'),

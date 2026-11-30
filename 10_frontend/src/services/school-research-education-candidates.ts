@@ -451,8 +451,10 @@ function mapProvenance(
     throw new RealApiError('API_INVALID_RESPONSE', message)
   }
   const inputSafetyAction = action('input_safety_action', lineage.generation_round === 1 && lineage.input_review !== null)
+  const retrievalSafetyAction = action('retrieval_safety_action')
   const outputSafetyAction = action('output_safety_action', lineage.output_review !== null)
-  if ((lineage.generation_round === 1 && inputSafetyAction !== 'REVIEW_REQUIRED')
+  if (retrievalSafetyAction === 'REVIEW_REQUIRED'
+    || (lineage.generation_round === 1 && inputSafetyAction !== 'REVIEW_REQUIRED')
     || (lineage.generation_round === 0 && inputSafetyAction === 'REVIEW_REQUIRED')
     || ((outputSafetyAction === 'REVIEW_REQUIRED') !== (lineage.output_review !== null))) {
     throw new RealApiError('API_INVALID_RESPONSE', message)
@@ -484,7 +486,7 @@ function mapProvenance(
     runtime_local_only: true,
     input_safety_action: inputSafetyAction,
     input_safety_reason_codes: reasons('input_safety_reason_codes'),
-    retrieval_safety_action: action('retrieval_safety_action'),
+    retrieval_safety_action: retrievalSafetyAction,
     retrieval_safety_reason_codes: reasons('retrieval_safety_reason_codes'),
     output_safety_action: outputSafetyAction,
     output_safety_reason_codes: reasons('output_safety_reason_codes'),

@@ -1,92 +1,49 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { finishSyntheticAssessment, openSyntheticWorkspace } from './synthetic-session'
 
-async function loginAs(page: Page, role: 'student' | 'teacher' | 'reviewer') {
-  await page.goto('/login')
-  const roleLabel = role === 'student' ? '学生' : role === 'teacher' ? '教师' : '复核员'
-  await page.getByRole('radio', { name: roleLabel }).click()
-  await page.getByLabel('演示账号').fill('demo')
-  await page.getByLabel('演示密码').fill('demo')
-  await page.getByRole('button', { name: '进入工作区' }).click()
-  const target = role === 'student' ? '/student/home' : role === 'teacher' ? '/teacher/overview' : '/reviewer/queue'
-  await expect(page).toHaveURL(new RegExp(`${target.replaceAll('/', '\\/')}$`))
-}
-
-test('Mock UI 流程：登录 → 学生测评 → 结果 → 支持报告 → 教师复核', async ({ page }) => {
-  test.setTimeout(120_000)
-  await loginAs(page, 'student')
-  await expect(page.getByRole('heading', { name: '合成演示工作区' })).toBeVisible()
-
-  await page.getByRole('button', { name: '开始测评' }).click()
-  await expect(page.getByText('第 1 题，测评进行中')).toBeVisible()
-  for (let index = 0; index < 3; index += 1) {
-    await page.getByRole('radio').first().click()
-    const saveButton = page.getByRole('button', { name: /保存并继续/ })
-    await expect(saveButton).toBeEnabled()
-    await saveButton.click()
-    await expect(page.locator('.assessment-meta p')).toContainText(`第 ${index + 2} 题`)
-  }
-  await expect(page.getByText('系统已返回可以结束流程的状态。')).toBeVisible()
-  await expect(page.getByRole('button', { name: /完成并查看结构/ })).toBeEnabled()
-  await page.getByRole('button', { name: /完成并查看结构/ }).click()
-  await expect(page).toHaveURL(/\/student\/assessment\/ASSESS_.*\/result/)
-  await expect(page.getByRole('heading', { name: '本次合成测评已完成' })).toBeVisible()
-  await expect(page.getByText('教育用途，非诊断')).toBeVisible()
+test('合成学生作答并查看测评结果', async ({ page }) => {
+  await openSyntheticWorkspace(page, 'student', '/student/assessment')
+  await finishSyntheticAssessment(page)
+  await expect(page.getByText('合成演示，教育用途')).toBeVisible()
+  await expect(page.getByText('独立教育支持暂不可用')).toBeVisible()
   await expect(page.locator('body')).not.toContainText('theta')
-
-  await page.getByRole('button', { name: /进入 AI 支持对话/ }).click()
-  await page.getByLabel('你的问题').fill('帮我整理一个今天可以开始的小步骤')
-  await page.getByRole('button', { name: '发送' }).click()
-  await expect(page.getByText('服务端回答')).toBeVisible()
-  await expect(page.getByText('来源', { exact: true })).toBeVisible()
-  await expect(page.getByText('报告与对话历史')).toBeVisible()
-
-  await page.getByRole('button', { name: '退出演示' }).click()
-  await loginAs(page, 'teacher')
-  await expect(page.getByRole('heading', { name: '工作概览' })).toBeVisible()
-  await expect(page.getByText('待关注流程')).toBeVisible()
-
-  await page.getByRole('button', { name: '退出演示' }).click()
-  await loginAs(page, 'reviewer')
-  await expect(page.getByRole('heading', { name: '复核队列' })).toBeVisible()
-  await page.getByTestId('review-case-REVIEW_demo_001').click()
-  await expect(page.getByText('普通生成已暂停，等待人工复核')).toBeVisible()
-  await expect(page.getByRole('button', { name: /生成/ })).toHaveCount(0)
-  await page.getByRole('button', { name: '通过' }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.getByRole('button', { name: '确认通过' }).click()
-  await expect(page.getByText('本次复核已完成')).toBeVisible()
 })
 
-test('Mock UI 登录错误会提供可识别的恢复提示', async ({ page }) => {
-  await page.goto('/login')
-  await page.getByLabel('演示密码').fill('wrong')
-  await page.getByRole('button', { name: '进入工作区' }).click()
-  await expect(page.getByRole('alert')).toContainText('账号或密码不正确')
-  await page.getByLabel('演示密码').fill('network')
-  await page.getByRole('button', { name: '进入工作区' }).click()
-  await expect(page.getByRole('alert')).toContainText('无法连接到演示服务')
+test('未登录不能进入学生工作区，演示接口提供登录说明', async ({ page }) => {
+  await page.goto('/student/home')
+  await expect(page).toHaveURL(/\/login\?redirect=/)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page.getByText('请输入账号', { exact: true })).toBeVisible()
+  await expect(page.getByText('请输入密码', { exact: true })).toBeVisible()
+  await page.getByRole('textbox', { name: '账号' }).fill('synthetic-student')
+  await page.getByLabel('密码', { exact: true }).fill('synthetic-password')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('请连接 Backend 后再登录')
 })
 
-test('Mock UI 学生测评在窄屏下可用键盘操作且不产生横向滚动', async ({ page }) => {
+test('手机尺寸下可以键盘选答案并离开测评', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
-  await loginAs(page, 'student')
-  const hasHorizontalOverflow = () => page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)
-  expect(await hasHorizontalOverflow()).toBe(false)
-
-  await page.getByRole('button', { name: '开始测评' }).click()
+  await openSyntheticWorkspace(page, 'student', '/student/assessment')
   const firstOption = page.getByRole('radio').first()
   await firstOption.focus()
   await page.keyboard.press('Space')
   await expect(firstOption).toHaveAttribute('aria-checked', 'true')
-  expect(await hasHorizontalOverflow()).toBe(false)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(376)
 
-  const pauseButton = page.getByRole('button', { name: /暂停并离开/ })
-  await pauseButton.focus()
+  const leave = page.getByRole('link', { name: '离开测评并返回我的测评' })
+  await leave.focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('button', { name: '关闭对话框' })).toBeFocused()
-  await page.keyboard.press('Tab')
-  const continueButton = page.getByRole('button', { name: '继续测评' })
-  await expect(continueButton).toBeFocused()
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/student\/assessments$/)
+})
+
+test('安全复核可以人工确认且隐藏普通生成操作', async ({ page }) => {
+  await openSyntheticWorkspace(page, 'reviewer', '/reviewer/queue')
+  await expect(page.getByRole('heading', { name: '复核队列' })).toBeVisible()
+  await page.getByTestId('review-case-REVIEW_demo_001').click()
+  await expect(page.getByText('普通生成已暂停，等待人工复核')).toBeVisible()
+  await expect(page.getByRole('button', { name: /生成/ })).toHaveCount(0)
+  await page.getByRole('button', { name: '通过', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: '确认通过' }).click()
+  await expect(page.getByText('本次复核已完成')).toBeVisible()
 })

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+/* global MediaQueryListEvent */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
-import type { ECharts, EChartsOption } from 'echarts/core'
+import type { ECharts } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'

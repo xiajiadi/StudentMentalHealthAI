@@ -20,14 +20,14 @@ selected release.
 
 ## Local run
 
-Use Python 3.12 and keep model/tool caches on D:. The recommended local
+Use Python 3.12 and configure model and tool caches outside the repository. The
 commands are:
 
 ```powershell
 uv sync --extra test
 uv sync --extra runtime --extra test
 $env:SMHAI_MANAGE_OPA = "1"
-$env:SMHAI_OPA_BINARY = "D:\Dev\tools\opa\v1.20.2\opa.exe"
+$env:SMHAI_OPA_BINARY = (Get-Command opa).Source
 uv run safety-engine
 ```
 
@@ -45,8 +45,3 @@ uv run pytest
 uv run ruff check src tests evaluation
 uv run python evaluation\harness.py --help
 ```
-
-The real-component and acceptance status is recorded in
-`reports/SAFETY_RUNTIME_COMPATIBILITY.md` and
-`reports/SAFETY_ROUND1_ACCEPTANCE.md`. A skipped or unavailable hard gate is
-reported as a blocker, never as a fabricated pass.

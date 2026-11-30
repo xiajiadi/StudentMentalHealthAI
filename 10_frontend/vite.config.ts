@@ -1,12 +1,9 @@
-import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite'
+import { defineConfig, loadEnv, searchForWorkspaceRoot, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { createReadStream, readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
-
-const educationArticles = fileURLToPath(new URL(
-  '../09_backend/src/smhai_backend/domains/student_education_articles.json', import.meta.url,
-))
+import { educationArticles } from './education-catalog.ts'
 
 function workspaceImageAssets(): Plugin {
   const directory = 'assets/ocr-v7'
@@ -40,8 +37,9 @@ function workspaceImageAssets(): Plugin {
   }
 }
 
-export default defineConfig(() => {
-  const backend = new URL(process.env.PSYNOVA_BACKEND_ORIGIN || 'http://127.0.0.1:8088')
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'PSYNOVA_BACKEND_ORIGIN')
+  const backend = new URL(env.PSYNOVA_BACKEND_ORIGIN || 'http://127.0.0.1:8088')
   if (backend.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(backend.hostname) ||
     backend.username || backend.password || backend.pathname !== '/' || backend.search || backend.hash) {
     throw new Error('PSYNOVA_BACKEND_ORIGIN must be a loopback HTTP origin')
@@ -62,6 +60,7 @@ export default defineConfig(() => {
     },
     resolve: {
       alias: {
+        '@psynova/education-articles': educationArticles,
         '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
     },

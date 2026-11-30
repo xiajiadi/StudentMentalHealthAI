@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { EChartsOption } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import { ArrowRight, CalendarDays, ListChecks, RotateCcw, UsersRound } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import AppButton from '@/components/app/AppButton.vue'
@@ -75,7 +75,7 @@ const chartSummary = computed(() => {
       正在读取授权班级汇总…
     </AppCard>
     <AppStatusCallout v-else-if="state === 'error'" tone="critical" title="班级汇总暂不可用" :body="errorMessage">
-      <AppButton variant="secondary" size="sm" @click="refresh"><RotateCcw :size="14" aria-hidden="true" />重新读取</AppButton>
+      <AppButton variant="secondary" size="sm" @click="refresh()"><RotateCcw :size="14" aria-hidden="true" />重新读取</AppButton>
     </AppStatusCallout>
     <AppCard v-else-if="!summary" class="teacher-class-detail__state" role="status">
       当前账号没有该班级的授权任务汇总，或汇总已发生变化。

@@ -1,3 +1,4 @@
+/* global HTMLInputElement */
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -135,9 +136,9 @@ describe('学校测评任务页面', () => {
   it('学校目录按当前同校服务端数据编辑学校、班级和人员显示名称', async () => {
     const wrapper = mount(AdminSchoolDirectory)
     await flushPromises()
-    expect((wrapper.get('#school-display-name').element as { value: string }).value).toBe('合成学校')
-    expect((wrapper.get(`#class-name-${task.class_ref}`).element as { value: string }).value).toBe('合成一班')
-    expect((wrapper.get('#member-name-USER_student-student').element as { value: string }).value).toBe('合成学生')
+    expect((wrapper.get('input#school-display-name').element as HTMLInputElement).value).toBe('合成学校')
+    expect((wrapper.get(`input#class-name-${task.class_ref}`).element as HTMLInputElement).value).toBe('合成一班')
+    expect((wrapper.get('input#member-name-USER_student-student').element as HTMLInputElement).value).toBe('合成学生')
     await wrapper.get('#school-display-name').setValue('更新后的合成学校')
     await wrapper.get('#school-display-name + .app-button').trigger('click')
     await flushPromises()
@@ -158,7 +159,7 @@ describe('学校测评任务页面', () => {
     const wrapper = mount(AdminSchoolDirectory)
     await flushPromises()
     await wrapper.get('#member-name-USER_multi-student').setValue('合成新名称')
-    expect((wrapper.get('#member-name-USER_multi-teacher').element as { value: string }).value).toBe('合成新名称')
+    expect((wrapper.get('input#member-name-USER_multi-teacher').element as HTMLInputElement).value).toBe('合成新名称')
     expect(wrapper.findAll('[id="member-name-USER_multi-student"]')).toHaveLength(1)
     expect(wrapper.findAll('[id="member-name-USER_multi-teacher"]')).toHaveLength(1)
     wrapper.unmount()

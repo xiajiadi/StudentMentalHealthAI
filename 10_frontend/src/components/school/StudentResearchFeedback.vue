@@ -103,7 +103,7 @@ onBeforeUnmount(() => {
     </div>
     <footer v-if="state === 'ready' && total > PAGE_SIZE" class="student-research-feedback__pager">
       <span>{{ offset + 1 }}–{{ offset + rows.length }} / {{ total }}</span>
-      <span><AppButton variant="quiet" size="sm" :disabled="state === 'loading' || offset === 0" @click="load(Math.max(0, offset - PAGE_SIZE))">上一页</AppButton><AppButton variant="quiet" size="sm" :disabled="state === 'loading' || !hasMore" @click="load(offset + PAGE_SIZE)">下一页</AppButton></span>
+      <span><AppButton variant="quiet" size="sm" :disabled="offset === 0" @click="load(Math.max(0, offset - PAGE_SIZE))">上一页</AppButton><AppButton variant="quiet" size="sm" :disabled="!hasMore" @click="load(offset + PAGE_SIZE)">下一页</AppButton></span>
     </footer>
   </section>
 </template>

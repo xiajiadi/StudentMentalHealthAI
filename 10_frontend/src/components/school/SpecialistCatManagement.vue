@@ -141,7 +141,7 @@ async function loadCatalog() {
     catalogState.value = 'ready'
   } catch (error) {
     if (disposed || sequence !== catalogSequence || scope !== sessionScope()) return
-    failCatalog(classifyError(error))
+    failCatalog(classifyError(error) === 'forbidden' ? 'forbidden' : 'unavailable')
   }
 }
 

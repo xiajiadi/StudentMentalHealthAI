@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global Event, EventTarget, HTMLInputElement, KeyboardEvent, requestAnimationFrame */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import type { Component } from 'vue'
 import { ArrowDown, ArrowUp, CornerDownLeft, Search, X } from '@lucide/vue'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { BookOpenCheck, CalendarDays, ClipboardCheck, History } from '@lucide/vue'
+import { BookOpenCheck, CalendarDays, History } from '@lucide/vue'
 import { useRouter } from 'vue-router'
 import AppButton from '@/components/app/AppButton.vue'
 import AppCard from '@/components/app/AppCard.vue'
@@ -32,7 +32,7 @@ const sessionNextOffset = ref<number | null>(null)
 const taskLoadingMore = ref(false)
 const sessionLoadingMore = ref(false)
 const pendingTask = ref('')
-let discoveryController: ReturnType<typeof globalThis.AbortController> | null = null
+let discoveryController: InstanceType<typeof globalThis.AbortController> | null = null
 
 const contextKey = computed(() => JSON.stringify([
   session.user?.userId ?? '',
@@ -74,7 +74,7 @@ const openSession = async (sessionRef: string) => {
   pendingTask.value = ''
 }
 
-const mergeUnique = <T extends { task_ref?: string; session_ref?: string }>(current: T[], incoming: T[], key: 'task_ref' | 'session_ref') => {
+const mergeUnique = <T extends { task_ref?: string; session_ref?: string | null }>(current: T[], incoming: T[], key: 'task_ref' | 'session_ref') => {
   const seen = new Set(current.map((item) => item[key]))
   return [...current, ...incoming.filter((item) => !seen.has(item[key]))]
 }

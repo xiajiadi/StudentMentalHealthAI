@@ -158,6 +158,7 @@ export interface ReviewDetailViewModel {
 }
 
 export const riskLabels: Record<RiskLevel, string> = {
+  not_assessed: '未评估',
   normal: '常规流程',
   attention: '需要支持',
   high: '需要人工确认',

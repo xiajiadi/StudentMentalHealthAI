@@ -761,7 +761,7 @@ const mapSchoolDirectory = (value: unknown): SchoolDirectory => {
   if (dataOrigin !== 'SYNTHETIC' && dataOrigin !== 'PRODUCTION_PENDING') {
     throw new RealApiError('API_INVALID_RESPONSE', '学校数据来源无法识别。')
   }
-  const school = {
+  const school: SchoolDirectory['school'] = {
     school_ref: requiredString(value.school, 'school_ref'),
     display_name: nullableDisplayName(value.school.display_name),
     data_origin: dataOrigin,
@@ -781,7 +781,7 @@ const mapSchoolDirectory = (value: unknown): SchoolDirectory => {
     return mapped
   })
   const memberKeys = new Set<string>()
-  const members = value.members.map((item) => {
+  const members = value.members.map((item): SchoolDirectory['members'][number] => {
     const allowed = new Set(['user_id', 'display_name', 'role', 'account_status', 'provisioning_status', 'class_refs'])
     if (!isRecord(item) || Object.keys(item).some((key) => !allowed.has(key))
       || (item.role !== 'student' && item.role !== 'teacher')) {
@@ -907,7 +907,7 @@ const mapSchoolAccountBatch = (value: unknown): SchoolAccountBatch => {
     throw new RealApiError('API_INVALID_RESPONSE', '账号批次格式无法识别。')
   }
   const rowNumbers = new Set<number>()
-  const accounts = value.accounts.map((item) => {
+  const accounts = value.accounts.map((item): SchoolAccountBatch['accounts'][number] => {
     const accountKeys = new Set(['row_no', 'user_id', 'display_name', 'role', 'status'])
     if (!isRecord(item) || Object.keys(item).some((key) => !accountKeys.has(key))
       || !Number.isInteger(item.row_no) || (item.row_no as number) < 1
@@ -1290,7 +1290,7 @@ const citationsFromApi = (value: unknown): Citation[] => {
     title: nullableString(item.title),
     organization: nullableString(item.organization),
     locator: nullableString(item.locator),
-    excerpt: nullableString(item.excerpt),
+    excerpt: nullableString(item.excerpt) ?? undefined,
   }))
 }
 
@@ -1812,14 +1812,18 @@ export class RealApiProvider implements FrontendApi {
     if (this.activeSchoolContext) {
       throw new RealApiError('SCHOOL_TASK_REQUIRED', '请选择当前开放的学校测评任务。')
     }
-    if (!this.actorSubjectId) {
+    const subjectId = this.actorSubjectId
+    if (!subjectId) {
       throw new RealApiError('AUTH_SUBJECT_MISSING', '当前登录账号缺少授权的合成主体标识，无法创建测评。')
     }
     await this.ensureCsrfToken()
+    if (subjectId !== this.actorSubjectId || this.activeSchoolContext) {
+      throw new RealApiError('AUTH_SUBJECT_MISSING', '当前登录身份已变化，请重新打开测评')
+    }
     const created = await unwrap<unknown>(() => createAssessment({
       client: apiClient,
       body: {
-        subject_id: this.actorSubjectId,
+        subject_id: subjectId,
         instrument_id: 'CURRENT_SYNTHETIC_GRM',
         instrument_version: 'synthetic_item_bank.v1 / demo.v1',
       },

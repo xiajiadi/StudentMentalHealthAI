@@ -461,9 +461,9 @@ defineExpose({
       <SpecialistResearchEducationCandidates :key="selectedTaskRef" :task-ref="selectedTaskRef" :session-ref="selectedCase?.session_ref" :can-use-source="selectedCase?.status === 'APPROVED'" :disabled="!canMutate" @source="useCandidate" />
       <div class="research-feedback__columns">
         <AppCard class="research-feedback__panel">
-          <header class="research-feedback__panel-head"><div><span class="research-feedback__kicker">{{ selectedTask.class_display_name || '研究任务' }}</span><h3>已完成记录</h3><p>列表不显示学生身份或原始作答。</p></div><AppButton variant="quiet" size="sm" aria-label="刷新研究记录" :disabled="sessionsState === 'loading' || casesState === 'loading' || mutationBusy" @click="loadTaskData"><RotateCcw :size="15" aria-hidden="true" /></AppButton></header>
+          <header class="research-feedback__panel-head"><div><span class="research-feedback__kicker">{{ selectedTask.class_display_name || '研究任务' }}</span><h3>已完成记录</h3><p>列表不显示学生身份或原始作答。</p></div><AppButton variant="quiet" size="sm" aria-label="刷新研究记录" :disabled="sessionsState === 'loading' || casesState === 'loading' || mutationBusy" @click="loadTaskData()"><RotateCcw :size="15" aria-hidden="true" /></AppButton></header>
           <p v-if="sessionsState === 'loading'" class="research-feedback__state" role="status" aria-busy="true">正在读取完成记录…</p>
-          <AppStatusCallout v-else-if="sessionsState === 'error'" tone="critical" title="完成记录暂不可用" :body="sessionsError"><AppButton variant="secondary" size="sm" @click="loadTaskData">重新加载</AppButton></AppStatusCallout>
+          <AppStatusCallout v-else-if="sessionsState === 'error'" tone="critical" title="完成记录暂不可用" :body="sessionsError"><AppButton variant="secondary" size="sm" @click="loadTaskData()">重新加载</AppButton></AppStatusCallout>
           <p v-else-if="!sessions.length" class="research-feedback__empty">此任务当前没有可处理的完成记录。</p>
           <div v-else class="research-feedback__rows">
             <button v-for="(item, index) in sessions" :key="item.session_ref" type="button" class="research-feedback__row" :class="{ 'research-feedback__row--active': selectedSessionRef === item.session_ref }" :aria-pressed="selectedSessionRef === item.session_ref" :disabled="mutationBusy || Boolean(failedRequest)" @click="selectSession(item)">
@@ -476,7 +476,7 @@ defineExpose({
         <AppCard class="research-feedback__panel">
           <header class="research-feedback__panel-head"><div><span class="research-feedback__kicker">任务范围</span><h3>复核记录</h3><p>状态变化不会自动发布学生可见反馈。</p></div><span class="research-feedback__count">{{ caseTotal }} 条</span></header>
           <p v-if="casesState === 'loading'" class="research-feedback__state" role="status" aria-busy="true">正在读取复核记录…</p>
-          <AppStatusCallout v-else-if="casesState === 'error'" tone="critical" title="复核记录暂不可用" :body="casesError"><AppButton variant="secondary" size="sm" @click="loadTaskData">重新加载</AppButton></AppStatusCallout>
+          <AppStatusCallout v-else-if="casesState === 'error'" tone="critical" title="复核记录暂不可用" :body="casesError"><AppButton variant="secondary" size="sm" @click="loadTaskData()">重新加载</AppButton></AppStatusCallout>
           <p v-else-if="!cases.length" class="research-feedback__empty">此任务还没有复核记录。</p>
           <div v-else class="research-feedback__rows">
             <button v-for="(item, index) in cases" :key="item.case_ref" type="button" class="research-feedback__row" :class="{ 'research-feedback__row--active': selectedCase?.case_ref === item.case_ref }" :aria-pressed="selectedCase?.case_ref === item.case_ref" :disabled="mutationBusy || Boolean(failedRequest)" @click="selectCase(item)">

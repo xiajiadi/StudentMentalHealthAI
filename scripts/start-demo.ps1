@@ -220,7 +220,7 @@ try {
 
     $node = (Get-Command node -ErrorAction Stop).Source
     $viteArguments = @($viteEntrypoint, '--host', '127.0.0.1', '--port', '4173', '--strictPort')
-    Start-ManagedDemoProcess -Name 'Frontend' -Executable $node -WorkingDirectory $frontendRoot -Arguments $viteArguments -Environment @{ VITE_API_MODE='real'; VITE_API_BASE_URL='http://127.0.0.1:8080' } -StopOrder 60 -Started $started
+    Start-ManagedDemoProcess -Name 'Frontend' -Executable $node -WorkingDirectory $frontendRoot -Arguments $viteArguments -Environment @{ VITE_API_MODE='real'; PSYNOVA_BACKEND_ORIGIN='http://127.0.0.1:8080' } -StopOrder 60 -Started $started
     Wait-LocalReady -Name 'Frontend' -Url 'http://127.0.0.1:4173/'
     Write-Host 'M0 local services are ready on loopback: frontend 4173, backend 8080, CAT 8180, RAG 8170, Runtime 8160, Safety 8190.'
     Set-DemoExitCode -Code 0

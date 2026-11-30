@@ -35,7 +35,8 @@ const previewFeedback = {
   published_at: null,
 }
 
-const formatDate = (value: string) => {
+const formatDate = (value: string | null) => {
+  if (!value) return '时间暂不可用'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '时间暂不可用'
   return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(date)

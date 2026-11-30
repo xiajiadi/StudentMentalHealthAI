@@ -1,4 +1,4 @@
-import type { EChartsOption } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 
 export type AdminPreviewState = 'loading' | 'ready' | 'error'
 
@@ -10,7 +10,7 @@ export type AdminPreviewMetric = {
 export type AdminDependencyRow = {
   name: string
   connection: string
-  state: string
+  status: string
 }
 
 export type AdminChartPreviewSummary = {

@@ -94,7 +94,7 @@ review notes, and complete safety payloads.
 Round 1 fixtures contain no real student data, but the logical backup still
 contains encrypted psychological payloads and operational metadata. Backup
 files remain sensitive engineering artifacts and are written outside the
-repository by `scripts/backup_round1.ps1`. Future real-data backups must use
+repository. Future real-data backups must use
 approved encryption, access control, retention, restore testing, and audit
 procedures. Round 1 does not claim those production controls are enabled.
 

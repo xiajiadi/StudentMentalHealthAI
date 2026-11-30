@@ -232,7 +232,7 @@ onBeforeUnmount(() => {
     <AppCard v-else-if="state === 'ready' && rows.length === 0" class="independent-education-reviews__empty"><strong>当前会话没有可显示的复核记录</strong><p>生成内容须经过独立分享与复核流程后才可能显示。</p></AppCard>
     <div v-else-if="state === 'ready'" class="independent-education-reviews__list">
       <AppCard v-for="item in rows" :key="item.review_ref" class="independent-education-reviews__item">
-        <header><div><h3>{{ statusLabel(item.status) }}</h3><p>更新于 {{ formatDate(item.updated_at) }}</p></div><AppBadge :tone="item.status === 'PUBLISHED' ? 'teal' : 'support'" dot>{{ statusLabel(item.status) }}</AppBadge></header>
+        <header><div><h3>{{ statusLabel(item.status) }}</h3><p>更新于 {{ formatDate(item.updated_at) }}</p></div><AppBadge :tone="item.status === 'PUBLISHED' ? 'teal' : 'teal'" dot>{{ statusLabel(item.status) }}</AppBadge></header>
         <div v-if="item.status === 'HELD'" class="independent-education-reviews__share">
           <label :for="`education-reviewer-${item.review_ref}`">选择一位本校心理老师</label>
           <AppSelect :id="`education-reviewer-${item.review_ref}`" v-model="selectedReviewer[item.review_ref]" :disabled="mutationBusy || Boolean(pendingAction)">
@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
     </div>
     <footer v-if="state === 'ready' && total > PAGE_SIZE" class="independent-education-reviews__pager">
       <span>{{ offset + 1 }}–{{ offset + rows.length }} / {{ total }}</span>
-      <span><AppButton variant="quiet" size="sm" :disabled="state === 'loading' || mutationBusy || offset === 0" @click="load(Math.max(0, offset - PAGE_SIZE))">上一页</AppButton><AppButton variant="quiet" size="sm" :disabled="state === 'loading' || mutationBusy || !hasMore" @click="load(offset + PAGE_SIZE)">下一页</AppButton></span>
+      <span><AppButton variant="quiet" size="sm" :disabled="mutationBusy || offset === 0" @click="load(Math.max(0, offset - PAGE_SIZE))">上一页</AppButton><AppButton variant="quiet" size="sm" :disabled="mutationBusy || !hasMore" @click="load(offset + PAGE_SIZE)">下一页</AppButton></span>
     </footer>
   </section>
 </template>

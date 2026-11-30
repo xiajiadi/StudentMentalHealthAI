@@ -223,7 +223,7 @@ const submit = async () => {
       if (!authClassRef.value.trim() || !authReasonCode.value.trim()) { errorMessage.value = '请填写班级编号和申请原因代码'; return }
     } else if (authMode.value === 'invite' && !authInvitationRef.value.trim()) {
       errorMessage.value = '请填写邀请编号'; return
-    } else if (authMode.value !== 'recovery' && (!authCredential.value || !newPassword.value || newPassword.value !== confirmPassword.value)) {
+    } else if (!authCredential.value || !newPassword.value || newPassword.value !== confirmPassword.value) {
       errorMessage.value = '请填写一次性凭据，并确认两次新密码一致'; return
     }
     isLoading.value = true

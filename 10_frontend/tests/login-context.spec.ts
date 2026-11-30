@@ -39,10 +39,12 @@ it('offers only server-authorized contexts after authentication, then enters the
     await flushPromises()
     expect(wrapper.find('#password').exists()).toBe(false)
     const select = wrapper.getComponent(AppSelect)
-    expect(select.props('options')).toEqual([
-      expect.objectContaining({ value: '0', label: expect.stringContaining('SYNTHETIC_ALPHA') }),
-      expect.objectContaining({ value: '1', label: expect.stringContaining('SYNTHETIC_BETA') }),
-    ])
+    expect(select.props()).toEqual(expect.objectContaining({
+      options: [
+        expect.objectContaining({ value: '0', label: expect.stringContaining('SYNTHETIC_ALPHA') }),
+        expect.objectContaining({ value: '1', label: expect.stringContaining('SYNTHETIC_BETA') }),
+      ],
+    }))
     expect(useSessionStore().isAuthenticated).toBe(false)
     select.vm.$emit('update:modelValue', '1')
     await wrapper.get('form').trigger('submit')

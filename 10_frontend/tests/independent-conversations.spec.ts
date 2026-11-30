@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ApiEnvelope } from '@/types/contracts'
-import { RealApiError } from '@/services/real-api'
+import { RealApiError, type IndependentConversationRequest } from '@/services/real-api'
 import {
   IndependentConversationsService,
   newConversationIdempotencyKey,
-  type IndependentConversationRequest,
 } from '@/services/independent-conversations'
 
 const conversation = {
@@ -49,12 +48,17 @@ const envelope = <T>(data: T): ApiEnvelope<T> => ({ request_id: 'REQ_synthetic',
 
 const makeService = (response: unknown) => {
   const calls: IndependentConversationRequest[] = []
-  const requestIndependentConversation = vi.fn(async <T>(request: IndependentConversationRequest): Promise<ApiEnvelope<T>> => {
+  const requestIndependentConversation = vi.fn((request: IndependentConversationRequest) => {
     calls.push(request)
     if (response instanceof Error) throw response
-    return envelope(response as T)
+    return response
   })
-  return { service: new IndependentConversationsService({ requestIndependentConversation }), calls, requestIndependentConversation }
+  const service = new IndependentConversationsService({
+    async requestIndependentConversation<T>(request: IndependentConversationRequest): Promise<ApiEnvelope<T>> {
+      return envelope(requestIndependentConversation(request) as T)
+    },
+  })
+  return { service, calls, requestIndependentConversation }
 }
 
 describe('独立教育支持 API', () => {

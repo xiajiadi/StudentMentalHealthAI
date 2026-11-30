@@ -2,7 +2,7 @@
 import AppSelect from '@/components/app/AppSelect.vue'
 import AppSelectOption from '@/components/app/AppSelectOption.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Clock3, Search, ShieldCheck, X } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, Search, ShieldCheck, X } from '@lucide/vue'
 import AppButton from '@/components/app/AppButton.vue'
 import AppCard from '@/components/app/AppCard.vue'
 import AppDialog from '@/components/app/AppDialog.vue'
@@ -16,7 +16,6 @@ import {
   type UnassignedSafetyCase,
 } from '@/services/school-conversation-safety'
 
-/* global HTMLSelectElement */
 
 type LoadState = 'loading' | 'ready' | 'error'
 type Operation = { row: UnassignedSafetyCase; classRef: string; specialistUserId: string; key: string }
@@ -188,9 +187,8 @@ function setAssignmentOpen(open: boolean) {
 }
 
 function setAssignmentClass(value: string | undefined) {
-  const target = event.target
-  if (!(target instanceof HTMLSelectElement) || !assignTarget.value) return
-  selectedClasses.value = { ...selectedClasses.value, [assignTarget.value.case_ref]: target.value }
+  if (!assignTarget.value) return
+  selectedClasses.value = { ...selectedClasses.value, [assignTarget.value.case_ref]: value ?? '' }
   failedOperation.value = null
   operationError.value = ''
 }
@@ -317,7 +315,7 @@ defineExpose({ refresh })
         </ul>
         <nav v-if="state === 'ready'" class="safety-assignments__paging" aria-label="待分配事项分页">
           <span>{{ visibleCases.length }} 条显示</span>
-          <div><button type="button" :disabled="!hasPrevious || busy || state === 'loading'" @click="previousPage"><ChevronLeft :size="15" aria-hidden="true" />上一页</button><button type="button" :disabled="!hasNext || busy || state === 'loading'" @click="nextPage">下一页<ChevronRight :size="15" aria-hidden="true" /></button></div>
+          <div><button type="button" :disabled="!hasPrevious || busy" @click="previousPage"><ChevronLeft :size="15" aria-hidden="true" />上一页</button><button type="button" :disabled="!hasNext || busy" @click="nextPage">下一页<ChevronRight :size="15" aria-hidden="true" /></button></div>
         </nav>
       </AppCard>
 

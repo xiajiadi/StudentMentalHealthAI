@@ -47,7 +47,7 @@ describe('Teacher Scope A views', () => {
     const wrapper = mount(TeacherOverviewView, { global: await teacherRoute('/teacher/overview') })
     await flushPromises()
 
-    expect(wrapper.get('[aria-label="班级测评进度数据看板"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="班级测评进度数据看板"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('66.7%')
     expect(wrapper.text()).toContain('进行中')
     expect(wrapper.text()).not.toContain('ASSESS_')

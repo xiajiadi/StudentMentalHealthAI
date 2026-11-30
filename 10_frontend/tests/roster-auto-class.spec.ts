@@ -1,4 +1,4 @@
-/* global File, HTMLButtonElement */
+/* global Blob, File, HTMLAnchorElement, HTMLButtonElement, TextEncoder, URL */
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'

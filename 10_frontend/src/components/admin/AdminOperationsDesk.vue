@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /* global HTMLCanvasElement, HTMLButtonElement, CanvasRenderingContext2D, performance, MediaQueryListEvent */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { SchoolClass, SchoolMember, SchoolOperationsAuditEvent } from '@/api/client'
 import { frontendApi } from '@/services/mock-api'
 import { readDependencyHealth } from '@/views/admin/health'
-import type { EChartsOption } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import AdminCommandPalette from './AdminCommandPalette.vue'
 import AdminWorkspaceDrawer from './AdminWorkspaceDrawer.vue'
 import AdminWorkspaceFolder from './AdminWorkspaceFolder.vue'
@@ -25,7 +25,7 @@ const stackedFolderId = ref<AdminFolderId | null>(null)
 const drawerOpen = ref(false)
 const drawerClosing = ref(false)
 const previewState = ref<AdminPreviewState>('loading')
-const previewSummary = ref<AdminPreviewSummary | null>(null)
+const previewSummary = shallowRef<AdminPreviewSummary | null>(null)
 const previewError = ref('')
 const previewOrigin = ref<FolderOrigin | null>(null)
 const previewPaperOrigins = ref<FolderOrigins>([])

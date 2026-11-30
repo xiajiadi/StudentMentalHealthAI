@@ -309,7 +309,7 @@ defineExpose({
           <li v-for="item in rows" :key="item.review_ref">
             <button :class="{ 'is-selected': selectedRef === item.review_ref }" :aria-pressed="selectedRef === item.review_ref" :disabled="mutationBusy" @click="openDetail(item.review_ref)">
               <span><strong>{{ statusLabel(item.status) }}</strong><small>更新于 {{ formatDate(item.updated_at) }}</small></span>
-              <AppBadge :tone="item.status === 'PUBLISHED' ? 'teal' : 'support'" dot>{{ statusLabel(item.status) }}</AppBadge>
+              <AppBadge :tone="item.status === 'PUBLISHED' ? 'teal' : 'teal'" dot>{{ statusLabel(item.status) }}</AppBadge>
             </button>
           </li>
         </ul>
@@ -321,7 +321,7 @@ defineExpose({
         <AppStatusCallout v-else-if="detailState === 'error'" tone="attention" title="复核内容无法读取" :body="detailError"><AppButton v-if="selectedRef" variant="secondary" size="sm" @click="openDetail(selectedRef)">重新读取</AppButton></AppStatusCallout>
         <template v-else-if="detail">
           <AppCard class="independent-education-review-workspace__candidate">
-            <header><div><span class="independent-education-review-workspace__kicker">学生分享的原始生成内容</span><h3>原始内容保留不变</h3></div><AppBadge tone="support" dot>{{ statusLabel(detail.status) }}</AppBadge></header>
+            <header><div><span class="independent-education-review-workspace__kicker">学生分享的原始生成内容</span><h3>原始内容保留不变</h3></div><AppBadge tone="teal" dot>{{ statusLabel(detail.status) }}</AppBadge></header>
             <p>{{ detail.candidate.content.summary }}</p>
             <ul v-if="detail.candidate.content.observations.length"><li v-for="(item, index) in detail.candidate.content.observations" :key="`observation-${index}`">{{ item }}</li></ul>
             <ul v-if="detail.candidate.content.suggestions.length"><li v-for="(item, index) in detail.candidate.content.suggestions" :key="`suggestion-${index}`">{{ item.text }}</li></ul>
@@ -343,7 +343,7 @@ defineExpose({
           </AppCard>
 
           <AppCard class="independent-education-review-workspace__draft">
-            <header><div><span class="independent-education-review-workspace__kicker">单独保存的人工修订</span><h3>{{ detail.reviewed_draft ? '当前修订草稿' : '撰写修订草稿' }}</h3></div><AppBadge v-if="detail.reviewed_draft" tone="support" dot>未单独发布</AppBadge></header>
+            <header><div><span class="independent-education-review-workspace__kicker">单独保存的人工修订</span><h3>{{ detail.reviewed_draft ? '当前修订草稿' : '撰写修订草稿' }}</h3></div><AppBadge v-if="detail.reviewed_draft" tone="teal" dot>未单独发布</AppBadge></header>
             <p v-if="detail.reviewed_draft" class="independent-education-review-workspace__draft-body">{{ detail.reviewed_draft.body }}</p>
             <p v-else class="independent-education-review-workspace__muted">原始生成内容不会自动作为学生可见草稿。请人工撰写并保存单独的标题与正文。</p>
             <form v-if="canEditDraft" class="independent-education-review-workspace__form" @submit.prevent="saveDraft">

@@ -14,10 +14,13 @@ import {
   catAssetReferencePatterns,
   latestCatAssetVersion,
   newCatAssetIdempotencyKey,
+  type CatAssetItemDocument,
+  type CatBankDocument,
+  type CatGrmConfigDocument,
 } from '@/services/school-cat-assets'
 
 const envelope = (data: unknown) => ({ request_id: 'REQ_synthetic_assets', trace_id: 'TRACE_synthetic_assets', data })
-const item = (index: number) => ({
+const item = (index: number): CatAssetItemDocument => ({
   item_id: `ITEM_demo_${String(index).padStart(3, '0')}`,
   dimension: 'demo_trait',
   stem: `工程演示题 ${index}`,
@@ -29,7 +32,7 @@ const item = (index: number) => ({
   source: 'synthetic_engineering_fixture',
   status: 'published',
 })
-const bankDocument = () => ({
+const bankDocument = (): CatBankDocument => ({
   item_bank_id: 'ITEMBANK_demo_cat', version: 'demo.v1', instrument_id: 'CURRENT_SYNTHETIC_GRM',
   target_population: 'SYNTHETIC_STUDENT_DEMO', measurement_model: 'GRM', dimensions: ['demo_trait'],
   items: Array.from({ length: 9 }, (_, index) => item(index + 1)), status: 'published',
@@ -40,7 +43,7 @@ const bankDocument = () => ({
     psychometric_status: 'PENDING_PSYCHOMETRIC_CONFIRMATION',
   },
 })
-const configDocument = () => ({
+const configDocument = (): CatGrmConfigDocument => ({
   config_version: 'demo.cat.v1', model: 'GRM', estimator: 'EAP', selection_method: 'MFI',
   min_items: 3, max_items: 8, se_threshold: 0.55, initial_theta: 0, prior_mean: 0, prior_sd: 1,
   optimization_interval: [-4, 4], seed: 20260904, exposure_control: 'none', content_balancing: 'none',

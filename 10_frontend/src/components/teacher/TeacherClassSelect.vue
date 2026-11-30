@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global HTMLButtonElement, HTMLInputElement, KeyboardEvent */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { Check, ChevronDown, Search } from '@lucide/vue'
 import AppSelect from '@/components/app/AppSelect.vue'

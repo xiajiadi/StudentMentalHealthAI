@@ -1,6 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chooseAppSelect } from './helpers/app-select'
+import type { SchoolTask } from '@/api/client'
+import type * as AssignmentModule from '@/services/professional-assignments'
 
 const transport = vi.hoisted(() => ({ requestProfessionalReview: vi.fn() }))
 vi.mock('@/services/real-api', () => ({
@@ -14,7 +16,7 @@ const assignmentApi = vi.hoisted(() => ({
   listSpecialists: vi.fn(), listAssignments: vi.fn(), assign: vi.fn(), revoke: vi.fn(), newKey: vi.fn(),
 }))
 vi.mock('@/services/professional-assignments', async (importOriginal) => {
-  const actual = await importOriginal()
+  const actual = await importOriginal<typeof AssignmentModule>()
   return {
     ...actual,
     professionalAssignments: {
@@ -36,10 +38,14 @@ const assignment = {
   assignment_ref: 'ASSIGN_SYNTHETIC_1', task_ref: 'TASK_SYNTHETIC_1', specialist_user_id: specialist.user_id,
   status: 'ACTIVE' as const, assigned_at: '2026-10-11T03:00:00Z', revoked_at: null,
 }
-const tasks = [
-  { task_ref: 'TASK_SYNTHETIC_1', opens_at: '2026-10-10T00:00:00Z', due_at: '2026-10-20T00:00:00Z' },
-  { task_ref: 'TASK_SYNTHETIC_2', opens_at: '2026-10-21T00:00:00Z', due_at: null },
-] as never[]
+const task: SchoolTask = {
+  task_ref: 'TASK_SYNTHETIC_1', class_ref: 'CLASS_SYNTHETIC_1', status: 'PUBLISHED',
+  opens_at: '2026-10-10T00:00:00Z', due_at: '2026-10-20T00:00:00Z', published_at: '2026-10-09T00:00:00Z',
+  published_enrollment_count: 1, active_enrollment_count: 1, revoked_enrollment_count: 0,
+  instrument_id: 'SYNTHETIC_CAT', instrument_version: 'demo.v1',
+  activation_ref: null, plan_name: null, plan_version_number: null,
+}
+const tasks = [task, { ...task, task_ref: 'TASK_SYNTHETIC_2', opens_at: '2026-10-21T00:00:00Z', due_at: null }]
 
 function prepare(assignments: typeof assignment[] = []) {
   assignmentApi.listSpecialists.mockResolvedValue([specialist])
@@ -197,7 +203,7 @@ describe('administrator professional assignment controls', () => {
     expect(wrapper.text()).not.toContain('当前有效')
     expect(wrapper.text()).not.toContain('使用相同请求重试')
 
-    await wrapper.setProps({ tasks: [{ ...tasks[0], task_ref: 'TASK_SYNTHETIC_NEW_SCOPE' }] as never[] })
+    await wrapper.setProps({ tasks: [{ ...task, task_ref: 'TASK_SYNTHETIC_NEW_SCOPE' }] })
     await flushPromises()
     expect(assignmentApi.listAssignments).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).not.toContain('当前有效')

@@ -581,7 +581,7 @@ defineExpose({
           <ul v-else class="programme-candidates__job-list">
             <li v-for="(job, index) in generationJobs" :key="job.job_ref"><span><strong>任务 {{ generationJobsOffset + index + 1 }}</strong><small>最近更新：{{ formatDate(job.updated_at) }}，已尝试 {{ job.attempt_count }} 次</small></span><AppBadge :tone="job.status === 'HELD' ? 'teal' : ['FAILED', 'ABSTAINED', 'REVIEW_REQUIRED', 'CRISIS_ROUTED', 'CANCELLED'].includes(job.status) ? 'amber' : 'neutral'" dot>{{ generationStatusLabel(job.status) }}</AppBadge></li>
           </ul>
-          <AppButton v-if="generationJobsHasMore" variant="secondary" size="sm" :loading="generationJobsState === 'loading'" :disabled="batchBusy || generationBusy" @click="loadGenerationJobs(generationJobsOffset + GENERATION_JOB_PAGE_SIZE, true)">加载更多任务</AppButton>
+          <AppButton v-if="generationJobsHasMore" variant="secondary" size="sm" :disabled="batchBusy || generationBusy" @click="loadGenerationJobs(generationJobsOffset + GENERATION_JOB_PAGE_SIZE, true)">加载更多任务</AppButton>
         </template>
       </AppCard>
     </template>

@@ -31,7 +31,7 @@ does not create SQLAlchemy models, migrations, tables, or DDL.
     uv run ruff check src tests scripts
     uv run pyright
     uv run python -m compileall -q src tests scripts
-    uv run openapi-spec-validator reports/backend_round1_openapi.json
+    uv run openapi-spec-validator ../00_architecture/openapi.v1.json
 
 Use scripts/run_vertical_slice.py for the synthetic end-to-end harness and
 scripts/run_real_safety_integration.py only when the real local Safety service

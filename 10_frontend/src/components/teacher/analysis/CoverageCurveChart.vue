@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { EChartsOption } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import TeacherProgressChart from '@/components/charts/TeacherProgressChart.vue'
 import {
   coverageAt,
@@ -57,7 +57,7 @@ const option = computed<EChartsOption>(() => {
       axisPointer: { type: 'line', lineStyle: { color: currentColor, width: 1, type: 'dashed' } },
       formatter: (params) => {
         const first = Array.isArray(params) ? params[0] : params
-        const threshold = Number(first?.axisValue)
+        const threshold = Number(first && 'axisValue' in first ? first.axisValue : first?.name)
         if (!Number.isFinite(threshold)) return ''
 
         const current = coverageAt(props.currentTasks, threshold)

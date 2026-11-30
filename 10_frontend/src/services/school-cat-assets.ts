@@ -111,6 +111,7 @@ export interface CatBankVersion extends CatBankVersionMetadata {
 }
 
 export interface CatPlanVersion extends CatPlanVersionMetadata {
+  bank_version_ref: string
   config_document: CatConfigDocument
 }
 
@@ -258,9 +259,12 @@ function mapBankDocument(value: unknown): CatBankDocument {
     if (new Set(options).size !== options.length
       || Object.keys(scoringSource).length !== options.length
       || options.some((option) => !Object.hasOwn(scoringSource, option))) return invalid()
-    const scores = options.map((option) => scoringSource[option])
-    if (scores.some((score) => typeof score !== 'number' || !Number.isSafeInteger(score) || score < 0 || score >= options.length)
-      || new Set(scores).size !== options.length
+    const scores = options.map((option) => {
+      const score = scoringSource[option]
+      if (typeof score !== 'number' || !Number.isSafeInteger(score) || score < 0 || score >= options.length) return invalid()
+      return score
+    })
+    if (new Set(scores).size !== options.length
       || scores.slice().sort((a, b) => a - b).some((score, index) => score !== index)) return invalid()
     let parameters: { a: number; thresholds: number[] } | undefined
     if (fixedForm) {
@@ -332,7 +336,8 @@ function mapConfigDocument(value: unknown, bank?: CatBankDocument): CatConfigDoc
     'se_threshold', 'initial_theta', 'prior_mean', 'prior_sd', 'optimization_interval',
     'seed', 'exposure_control', 'content_balancing',
   ])) return invalid()
-  if (config.model !== 'GRM' || !['EAP', 'BM'].includes(String(config.estimator))
+  const estimator = config.estimator
+  if (config.model !== 'GRM' || (estimator !== 'EAP' && estimator !== 'BM')
     || config.selection_method !== 'MFI'
     || config.exposure_control !== 'none' || config.content_balancing !== 'none') return invalid()
   const minItems = integer(config, 'min_items', 1, MAX_ITEM_COUNT)
@@ -346,7 +351,7 @@ function mapConfigDocument(value: unknown, bank?: CatBankDocument): CatConfigDoc
   const result: CatConfigDocument = {
     config_version: text(config, 'config_version', 120),
     model: 'GRM',
-    estimator: config.estimator as CatConfigDocument['estimator'],
+    estimator,
     selection_method: 'MFI',
     min_items: minItems,
     max_items: maxItems,
@@ -542,7 +547,8 @@ function mapPlanVersion(value: unknown): CatPlanVersion {
   const source = record(value)
   requireFlags(source)
   const metadata = mapPlanVersionMetadata({ ...record(source.version), bank_version_ref: source.bank_version_ref })
-  return { ...metadata, config_document: mapConfigDocument(source.config_document) }
+  if (!metadata.bank_version_ref) return invalid()
+  return { ...metadata, bank_version_ref: metadata.bank_version_ref, config_document: mapConfigDocument(source.config_document) }
 }
 
 const SAVED_SIMULATION_METRICS = ['bias', 'rmse', 'mae', 'mean_test_length', 'median_test_length', 'mean_se'] as const

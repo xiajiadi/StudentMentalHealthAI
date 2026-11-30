@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global HTMLTextAreaElement, KeyboardEvent */
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
@@ -60,7 +61,7 @@ const suggestedPrompts = [
 
 let conversationOffset = 0
 let pendingCreateKey = ''
-let failedSubmission: { conversationId: string; text: string; key: string } | null = null
+const failedSubmission = ref<{ conversationId: string; text: string; key: string } | null>(null)
 let detailRequestSequence = 0
 let messagePageRequestSequence = 0
 let disposed = false
@@ -92,7 +93,7 @@ const canSend = computed(() =>
   && !hasRequestedTurn.value
   && selectedConversation.value?.status !== 'closed'
   && selectedConversation.value?.status !== 'archived'
-  && (!failedSubmission || failedSubmission.conversationId === selectedConversationId.value),
+  && (!failedSubmission.value || failedSubmission.value.conversationId === selectedConversationId.value),
 )
 
 const statusText = (status: string): string => ({
@@ -253,17 +254,17 @@ const initializeConversation = async () => {
 const handleSend = async () => {
   if (disposed || !canSend.value) return false
   const conversationId = selectedConversationId.value
-  const text = failedSubmission?.conversationId === conversationId ? failedSubmission.text : draft.value.trim()
+  const text = failedSubmission.value?.conversationId === conversationId ? failedSubmission.value.text : draft.value.trim()
   if (!text) return false
   const pageLimit = detail.value?.limit ?? 20
   const latestOffset = Math.floor((detail.value?.totalTurns ?? 0) / pageLimit) * pageLimit
   sending.value = true
   sendError.value = ''
   try {
-    const submission = failedSubmission?.conversationId === conversationId
-      ? failedSubmission
+    const submission = failedSubmission.value?.conversationId === conversationId
+      ? failedSubmission.value
       : { conversationId, text, key: newConversationIdempotencyKey() }
-    failedSubmission = submission
+    failedSubmission.value = submission
     receipt.value = await conversationApi.send(
       conversationId,
       submission.text,
@@ -273,7 +274,7 @@ const handleSend = async () => {
     if (props.researchMode && selectedConversationId.value === conversationId && receipt.value.status !== 'requested') {
       educationReviewRefreshToken.value += 1
     }
-    failedSubmission = null
+    failedSubmission.value = null
     draft.value = ''
     await openConversation(conversationId, latestOffset)
     await nextTick()
@@ -302,7 +303,7 @@ async function submitFromWorkspace(text: string) {
   return handleSend()
 }
 
-const needsRetry = computed(() => Boolean(sendError.value && failedSubmission))
+const needsRetry = computed(() => Boolean(sendError.value && failedSubmission.value))
 const composerBlocked = computed(() => creating.value || sending.value || loadingDetail.value
   || (Boolean(selectedConversationId.value) && !canSend.value))
 defineExpose({ showHistory, submitFromWorkspace, researchAvailable, needsRetry, composerBlocked })
@@ -325,7 +326,7 @@ const refreshConversation = async () => {
 const messageStateLabel = (message: IndependentConversationMessage): string => turnStatusText(message.turn)
 
 const useSuggestedPrompt = async (prompt: string) => {
-  if (!canSend.value || (failedSubmission && failedSubmission.conversationId === selectedConversationId.value)) return
+  if (!canSend.value || failedSubmission.value?.conversationId === selectedConversationId.value) return
   draft.value = prompt
   await nextTick()
   supportMessageInput.value?.focus()
@@ -351,7 +352,7 @@ onMounted(() => {
           <p>围绕学习和日常生活中的问题，查看已保存的私密对话。</p>
         </div>
         <div>
-          <AppBadge tone="support" dot>研究演示</AppBadge>
+          <AppBadge tone="teal" dot>研究演示</AppBadge>
           <RouterLink class="support-back" to="/student/support">返回教育支持</RouterLink>
         </div>
       </header>
@@ -451,7 +452,7 @@ onMounted(() => {
               <p v-if="selectedConversation">创建于 {{ formatDate(selectedConversation.createdAt) }}</p>
             </div>
             <div class="conversation-panel__actions">
-              <AppBadge v-if="selectedConversation" :tone="selectedConversation.status === 'active' || selectedConversation.status === 'open' ? 'support' : 'attention'">
+              <AppBadge v-if="selectedConversation" :tone="selectedConversation.status === 'active' || selectedConversation.status === 'open' ? 'teal' : 'amber'">
                 {{ statusText(selectedConversation.status) }}
               </AppBadge>
               <AppButton variant="quiet" size="sm" :loading="loadingDetail" :disabled="sending || creating" aria-label="刷新会话" @click="refreshConversation">

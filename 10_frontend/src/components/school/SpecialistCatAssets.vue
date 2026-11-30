@@ -562,16 +562,18 @@ function renameOrArchive(archive: boolean) {
     const changes = archive ? { status: 'ARCHIVED' as const } : { display_name: bankName.value }
     const idempotencyKey = newCatAssetIdempotencyKey()
     captureMutation(archive ? '归档题库' : '重命名题库', async () => {
-      bankDetail.value = await schoolCatAssets.updateBank(detail.bank_ref, detail.revision, changes, idempotencyKey)
-      bankName.value = bankDetail.value.display_name
+      const metadata = await schoolCatAssets.updateBank(detail.bank_ref, detail.revision, changes, idempotencyKey)
+      bankDetail.value = { ...metadata, versions: detail.versions }
+      bankName.value = metadata.display_name
     }, async () => { bankDetail.value = await schoolCatAssets.getBank(detail.bank_ref) })
   } else if (planDetail.value) {
     const detail = planDetail.value
     const changes = archive ? { status: 'ARCHIVED' as const } : { display_name: planName.value }
     const idempotencyKey = newCatAssetIdempotencyKey()
     captureMutation(archive ? '归档方案' : '重命名方案', async () => {
-      planDetail.value = await schoolCatAssets.updatePlan(detail.plan_ref, detail.revision, changes, idempotencyKey)
-      planName.value = planDetail.value.display_name
+      const metadata = await schoolCatAssets.updatePlan(detail.plan_ref, detail.revision, changes, idempotencyKey)
+      planDetail.value = { ...metadata, versions: detail.versions }
+      planName.value = metadata.display_name
     }, async () => { planDetail.value = await schoolCatAssets.getPlan(detail.plan_ref) })
   }
 }

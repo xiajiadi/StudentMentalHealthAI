@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { EChartsOption } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import TeacherProgressChart from '@/components/charts/TeacherProgressChart.vue'
 import {
   escapeAnalysisText,

@@ -199,7 +199,7 @@ const swapClasses = () => {
           </button>
         </div>
         <div class="analysis-filter-actions">
-          <AppButton variant="secondary" size="sm" :disabled="state === 'loading'" @click="refresh">刷新数据</AppButton>
+          <AppButton variant="secondary" size="sm" :disabled="state === 'loading'" @click="refresh()">刷新数据</AppButton>
         </div>
       </div>
 
@@ -258,7 +258,7 @@ const swapClasses = () => {
     <div v-if="state === 'loading'" class="analytics-state" aria-busy="true" aria-live="polite">正在读取任务汇总数据…</div>
     <div v-else-if="state === 'error'" class="analytics-state analytics-state--error" role="alert">
       <p>{{ cleanVisibleLabel(errorMessage) }}</p>
-      <AppButton variant="secondary" size="sm" @click="refresh">重新读取</AppButton>
+      <AppButton variant="secondary" size="sm" @click="refresh()">重新读取</AppButton>
     </div>
     <AppCard v-else-if="!rows.length" class="analytics-state" role="status">当前没有可用于分析的班级任务汇总</AppCard>
     <AppCard v-else-if="!filteredRows.length" class="analytics-state" role="status">

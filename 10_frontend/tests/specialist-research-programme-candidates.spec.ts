@@ -1,3 +1,4 @@
+/* global HTMLInputElement */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -338,7 +339,7 @@ describe('specialist research programme candidates', () => {
     await flushPromises()
     expect(wrapper.text()).not.toContain('回执包含 2 项任务记录')
     expect(wrapper.text()).toContain('请求首批（最多 2 项）')
-    expect((consent().element as { checked: boolean }).checked).toBe(false)
+    expect((consent().element as HTMLInputElement).checked).toBe(false)
     await consent().setValue(true)
     await wrapper.findAll('button').find((button) => button.text().includes('请求首批（最多 2 项）'))!.trigger('click')
     await flushPromises()
@@ -370,7 +371,7 @@ describe('specialist research programme candidates', () => {
     expect(wrapper.text()).toContain('第二合成事项')
     expect(wrapper.text()).not.toContain('回执包含 2 项任务记录')
     expect(wrapper.text()).toContain('请求首批（最多 25 项）')
-    expect((consent().element as { checked: boolean }).checked).toBe(false)
+    expect((consent().element as HTMLInputElement).checked).toBe(false)
     wrapper.unmount()
   })
 

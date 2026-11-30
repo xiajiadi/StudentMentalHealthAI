@@ -158,7 +158,7 @@ function mapDetail(value: unknown): ProgrammeCandidateDetail {
     exact(citation, citationFields, message)
     const citationId = text(citation, 'citation_id', 3, message)
     const sourceUrl = text(citation, 'source_url', 2048, message)
-    let parsedUrl: window.URL
+    let parsedUrl: InstanceType<typeof window.URL>
     try { parsedUrl = new window.URL(sourceUrl) } catch { throw new RealApiError('API_INVALID_RESPONSE', message) }
     if (!/^S(?:[1-9]|1[0-2])$/.test(citationId) || parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password) {
       throw new RealApiError('API_INVALID_RESPONSE', message)

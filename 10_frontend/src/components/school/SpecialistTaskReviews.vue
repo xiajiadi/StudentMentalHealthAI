@@ -62,6 +62,9 @@ const flowstageCountLabel = computed(() => tasksState.value === 'ready' ? `已�
 const flowstageEmptyMessage = '当前没有服务端返回的已指派任务。'
 const flowstageSelectedKey = computed(() => selectedTaskRef.value)
 const currentEnrollment = computed(() => enrollments.value.find((item) => item.enrollment_ref === selectedEnrollmentRef.value) ?? null)
+const currentEnrollmentNumber = computed(() =>
+  enrollments.value.findIndex((item) => item.enrollment_ref === selectedEnrollmentRef.value) + enrollmentOffset.value + 1,
+)
 const canWrite = computed(() => !mutationBusy.value && !failedRequest.value && Boolean(selectedTaskRef.value))
 const enrollmentHasMore = computed(() => enrollmentOffset.value + enrollments.value.length < enrollmentTotal.value)
 const caseHasMore = computed(() => caseOffset.value + cases.value.length < caseTotal.value)
@@ -371,9 +374,9 @@ onBeforeUnmount(() => {
     <template v-if="selectedTask">
       <div class="review-columns">
         <AppCard class="review-panel">
-          <header class="review-panel__header"><div><span class="reviews-kicker">{{ selectedTaskLabel }}</span><h3>已完成记录</h3><p>仅显示完成时间与列表顺序，不展示身份或技术编号。</p></div><button class="reviews-icon-button" type="button" aria-label="刷新完成记录和复核列表" :disabled="enrollmentsState === 'loading' || casesState === 'loading' || mutationBusy" @click="loadTaskData"><RotateCcw :size="16" aria-hidden="true" /></button></header>
+          <header class="review-panel__header"><div><span class="reviews-kicker">{{ selectedTaskLabel }}</span><h3>已完成记录</h3><p>仅显示完成时间与列表顺序，不展示身份或技术编号。</p></div><button class="reviews-icon-button" type="button" aria-label="刷新完成记录和复核列表" :disabled="enrollmentsState === 'loading' || casesState === 'loading' || mutationBusy" @click="loadTaskData()"><RotateCcw :size="16" aria-hidden="true" /></button></header>
           <p v-if="enrollmentsState === 'loading'" class="reviews-state" role="status" aria-busy="true">正在读取完成记录…</p>
-          <div v-else-if="enrollmentsState === 'error'" class="reviews-error" role="alert"><span>{{ enrollmentsError }}</span><button type="button" @click="loadTaskData">重新加载</button></div>
+          <div v-else-if="enrollmentsState === 'error'" class="reviews-error" role="alert"><span>{{ enrollmentsError }}</span><button type="button" @click="loadTaskData()">重新加载</button></div>
           <p v-else-if="!enrollments.length" class="reviews-empty">此任务当前没有可处理的完成记录。</p>
           <div v-else class="record-list">
             <button v-for="(enrollment, index) in enrollments" :key="enrollment.enrollment_ref" class="record-option" :class="{ 'record-option--active': selectedEnrollmentRef === enrollment.enrollment_ref }" type="button" :aria-pressed="selectedEnrollmentRef === enrollment.enrollment_ref" :disabled="mutationBusy || Boolean(failedRequest)" @click="selectEnrollment(enrollment)">
@@ -387,7 +390,7 @@ onBeforeUnmount(() => {
         <AppCard class="review-panel">
           <header class="review-panel__header"><div><span class="reviews-kicker">可追溯工作流</span><h3>复核记录</h3><p>打开记录后可更新流程状态并留下合成演示备注。</p></div><ShieldCheck :size="20" class="review-panel__icon" aria-hidden="true" /></header>
           <p v-if="casesState === 'loading'" class="reviews-state" role="status" aria-busy="true">正在读取复核记录…</p>
-          <div v-else-if="casesState === 'error'" class="reviews-error" role="alert"><span>{{ casesError }}</span><button type="button" @click="loadTaskData">重新加载</button></div>
+          <div v-else-if="casesState === 'error'" class="reviews-error" role="alert"><span>{{ casesError }}</span><button type="button" @click="loadTaskData()">重新加载</button></div>
           <p v-else-if="!cases.length" class="reviews-empty">此任务尚无复核记录。</p>
           <div v-else class="case-list" aria-label="已有复核记录">
             <button v-for="(item, index) in cases" :key="item.case_ref" class="case-option" :class="{ 'case-option--active': selectedCase?.case_ref === item.case_ref }" type="button" :aria-pressed="selectedCase?.case_ref === item.case_ref" :disabled="mutationBusy || Boolean(failedRequest)" @click="chooseCase(item)"><span>记录 {{ caseOffset + index + 1 }}</span><strong>{{ statusLabel(item.status) }}</strong><small>{{ formatDate(item.updated_at) }}</small></button>
@@ -397,7 +400,7 @@ onBeforeUnmount(() => {
       </div>
 
       <AppCard v-if="currentEnrollment" class="case-workspace">
-        <div class="case-workspace__top"><div><span class="reviews-kicker">记录 {{ enrollments.findIndex((item) => item.enrollment_ref === currentEnrollment.enrollment_ref) + enrollmentOffset + 1 }}</span><h3>处理任务工作流</h3><p>完成时间：{{ formatDate(currentEnrollment.completed_at) }}</p></div><span v-if="selectedCase" class="status-pill" :class="`status-pill--${selectedCase.status.toLowerCase()}`">{{ statusLabel(selectedCase.status) }}</span></div>
+        <div class="case-workspace__top"><div><span class="reviews-kicker">记录 {{ currentEnrollmentNumber }}</span><h3>处理任务工作流</h3><p>完成时间：{{ formatDate(currentEnrollment.completed_at) }}</p></div><span v-if="selectedCase" class="status-pill" :class="`status-pill--${selectedCase.status.toLowerCase()}`">{{ statusLabel(selectedCase.status) }}</span></div>
         <p v-if="detailState === 'loading'" class="reviews-state" role="status" aria-busy="true">正在读取复核记录…</p>
         <div v-else-if="detailState === 'error'" class="reviews-error" role="alert"><span>{{ detailError }}</span><button type="button" @click="currentEnrollment.case_ref && loadCase(currentEnrollment.case_ref)">重新加载</button></div>
         <div v-else-if="!selectedCase && !currentEnrollment.case_ref" class="case-create"><p>这条完成记录还没有复核记录。</p><button class="reviews-button reviews-button--primary" type="button" :disabled="!canWrite" @click="createCase">建立复核记录</button></div>

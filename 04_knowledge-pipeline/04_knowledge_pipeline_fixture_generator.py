@@ -7,7 +7,7 @@ from pathlib import Path
 from docx import Document
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfgen.canvas import Canvas
 
 
@@ -15,13 +15,9 @@ ROOT = Path(__file__).resolve().parent
 
 
 def make_pdf(path: Path) -> None:
-    font_path = Path(r"C:\Windows\Fonts\simhei.ttf")
-    if font_path.is_file():
-        pdfmetrics.registerFont(TTFont("SyntheticChinese", str(font_path)))
-        font = "SyntheticChinese"
-    else:
-        font = "Helvetica"
-    canvas = Canvas(str(path), pagesize=A4)
+    font = "STSong-Light"
+    pdfmetrics.registerFont(UnicodeCIDFont(font))
+    canvas = Canvas(str(path), pagesize=A4, invariant=True)
     canvas.setFont(font, 16)
     canvas.drawString(72, 770, "学校支持流程（PDF合成夹具）")
     canvas.setFont(font, 12)

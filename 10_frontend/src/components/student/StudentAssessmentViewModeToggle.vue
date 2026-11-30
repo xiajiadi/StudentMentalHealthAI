@@ -1,7 +1,7 @@
 <script setup lang="ts">
 type ViewMode = 'grid' | 'list'
 
-const props = withDefaults(defineProps<{
+withDefaults(defineProps<{
   modelValue: ViewMode
   ariaLabel?: string
 }>(), {

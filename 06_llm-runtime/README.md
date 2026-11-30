@@ -70,8 +70,5 @@ The root `generation.v1`, `config.v1`, `logging.v1`, and API contracts remain
 unchanged. Runtime-only prompt/config fields are not written back into the
 frozen schemas. See:
 
-- [LLM_RUNTIME_TECHNICAL_DECISION_V1.md](LLM_RUNTIME_TECHNICAL_DECISION_V1.md)
 - [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- [TASK.md](TASK.md)
-- [Round 1 acceptance](reports/LLM_RUNTIME_ROUND1_ACCEPTANCE.md)
 

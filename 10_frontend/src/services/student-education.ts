@@ -1,4 +1,4 @@
-import articles from '../../../09_backend/src/smhai_backend/domains/student_education_articles.json'
+import articles from '@psynova/education-articles'
 
 export const studentEducationArticles = articles
 

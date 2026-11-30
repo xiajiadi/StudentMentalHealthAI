@@ -63,7 +63,7 @@ const statusSummary = (row: TeacherTaskProgress) => `共 ${row.active_enrollment
     <AppCard class="detail-panel">
       <header class="detail-panel__heading"><div><h2>任务进度汇总</h2><p>状态仅用于班级任务安排，不代表个人测评结果。</p></div><RouterLink class="back-link" to="/teacher/tasks">返回任务列表</RouterLink></header>
       <div v-if="state === 'loading'" class="detail-state" aria-busy="true" aria-live="polite">正在读取任务汇总…</div>
-      <div v-else-if="state === 'error'" class="detail-state detail-state--error" role="alert"><p>{{ errorMessage }}</p><AppButton variant="secondary" size="sm" @click="refresh">重新读取</AppButton></div>
+      <div v-else-if="state === 'error'" class="detail-state detail-state--error" role="alert"><p>{{ errorMessage }}</p><AppButton variant="secondary" size="sm" @click="refresh()">重新读取</AppButton></div>
       <div v-else-if="!task" class="detail-state" role="status">没有找到此班级任务的汇总记录。任务可能已更新，或当前账号无权查看。</div>
       <template v-else>
         <section class="task-meta" aria-label="任务基本信息">

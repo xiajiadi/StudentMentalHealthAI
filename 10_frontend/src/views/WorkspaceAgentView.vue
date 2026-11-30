@@ -146,6 +146,7 @@ const attachment = ref<{
   name: string; content: string; image?: File; chart?: WorkspaceChartPreview
   document?: DocumentPreview; formulaSuggestions?: FormulaRegion[]; geometry?: string; extractedImageText?: string
 }>()
+const currentAttachment = () => attachment.value
 const attachmentImageUrl = ref('')
 const editingFormulaRegion = ref(false)
 const formulaRegion = ref<FormulaRegion>({ left: 0, top: 0, right: 0, bottom: 0 })
@@ -393,7 +394,7 @@ async function openAttachment(file: File) {
         attachment.value = { name: file.name, image: file, content: '', ...worksheet }
         attachmentOpen.value = true
       })
-      const preview = attachment.value
+      const preview = currentAttachment()
       if (request.signal.aborted || preview?.image !== file) return
       if (hasAttachmentControls(result.text)) throw new Error('请选择只包含可读文字的图片')
       if (!preview.content) preview.content = result.text
@@ -704,7 +705,7 @@ function dateLabel(value: string) {
               <Plus :size="20" aria-hidden="true" />
             </AppButton>
             <input ref="fileInput" type="file" :accept="attachmentFormats" hidden @change="readAttachment" />
-            <AppButton class="workspace-agent__tool" variant="quiet" aria-label="添加附件" title="添加附件" :disabled="agentBusy || attachmentReading || chatSending || chat?.needsRetry" @click="chooseAttachment">
+            <AppButton class="workspace-agent__tool" variant="quiet" aria-label="添加附件" title="添加附件" :disabled="agentBusy || Boolean(attachmentReading) || chatSending || chat?.needsRetry" @click="chooseAttachment">
               <Paperclip :size="20" aria-hidden="true" />
             </AppButton>
           </div>

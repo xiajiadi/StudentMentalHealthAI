@@ -90,7 +90,7 @@ const mapPage = (value: unknown): CatActivationPage => {
   const source = record(value)
   if (!exactKeys(source, ['engineering_only', 'psychological_interpretation_allowed', 'items', 'has_more'])) invalid()
   flags(source)
-  if (!Array.isArray(source.items) || typeof source.has_more !== 'boolean') invalid()
+  if (!Array.isArray(source.items) || typeof source.has_more !== 'boolean') return invalid()
   return {
     engineering_only: true,
     psychological_interpretation_allowed: false,

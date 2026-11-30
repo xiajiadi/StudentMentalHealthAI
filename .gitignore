@@ -30,6 +30,7 @@ env/
 10_frontend/test-results/
 10_frontend/playwright-report/
 10_frontend/blob-report/
+**/reports/
 
 # Local services, databases, logs, and runtime state
 *.log
@@ -46,6 +47,10 @@ env/
 **/logs/
 **/uploads/
 **/backups/
+*.pem
+*.pfx
+*.key
+*.har
 **/mysql-data/
 **/qdrant-data/
 data/qdrant-integration-check/
@@ -100,3 +105,9 @@ data/qdrant-integration-check/
 
 # Project-local autonomous runner leases and disposable verification output.
 .autonomous/
+
+# Private workspace material belongs outside the public Git tree.
+/12_evaluation/
+/14_docs/
+/15_demo/
+/.private/

@@ -18,7 +18,7 @@ const response = (data: unknown, status = 200) => ({
   json: async () => data,
 }) as Response
 
-const summary = (changes: Partial<ResearchEducationInputReviewSummary> = {}) => ({
+const summary = (changes: Partial<ResearchEducationInputReviewSummary> = {}): ResearchEducationInputReviewSummary => ({
   input_review_ref: 'REIR_synthetic_1',
   job_ref: `REJ_${'a'.repeat(64)}`,
   task_ref: 'TASK_synthetic_1',

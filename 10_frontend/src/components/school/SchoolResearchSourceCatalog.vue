@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global AbortController, HTMLInputElement, URL, navigator */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   BookOpen,
@@ -551,8 +552,8 @@ onBeforeUnmount(() => {
         <footer v-if="page && state === 'ready'" class="source-index__pagination">
           <span>{{ pageRangeLabel }}<small v-if="page.total"> · 服务端分页</small></span>
           <div>
-            <AppButton variant="quiet" size="sm" :disabled="state === 'loading' || page.offset === 0" @click="previousPage">上一页</AppButton>
-            <AppButton variant="quiet" size="sm" :disabled="state === 'loading' || !page.has_more" @click="nextPage">下一页</AppButton>
+            <AppButton variant="quiet" size="sm" :disabled="page.offset === 0" @click="previousPage">上一页</AppButton>
+            <AppButton variant="quiet" size="sm" :disabled="!page.has_more" @click="nextPage">下一页</AppButton>
           </div>
         </footer>
       </section>

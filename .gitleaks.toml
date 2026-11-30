@@ -1,39 +1,32 @@
-title = "StudentMentalHealthAI secret scan policy"
+title = "PsyNova public source secret scan"
 
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "Workspace dependencies, build caches, and generated runtime data are not repository inputs."
-paths = [
-  '''(^|[\\/])\.venv([\\/]|$)''',
-  '''(^|[\\/])\.venv[0-9]+([\\/]|$)''',
-  '''(^|[\\/])node_modules([\\/]|$)''',
-  '''(^|[\\/])\.pytest_cache([\\/]|$)''',
-  '''(^|[\\/])\.ruff_cache([\\/]|$)''',
-  '''(^|[\\/])\.hypothesis([\\/]|$)''',
-  '''(^|[\\/])\.schemathesis([\\/]|$)''',
-  '''(^|[\\/])dist([\\/]|$)''',
-  '''(^|[\\/])data[\\/]indexes([\\/]|$)''',
-  '''(^|[\\/])data[\\/]cache([\\/]|$)'''
-]
+description = "Reviewed development labels or synthetic test values"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^05_rag\-engine/src/rag_engine/cli\.py$''']
+regexes = ['''^cjk\-bigram\-v1$''']
 
 [[allowlists]]
-description = "Known non-secret SHA-256 evidence and tokenizer labels in accepted synthetic fixtures."
-paths = [
-  '''^05_rag-engine/src/rag_engine/cli\.py$''',
-  '''^05_rag-engine/reports/RAG_RUNTIME_COMPATIBILITY\.md$''',
-  '''^05_rag-engine/reports/rag_eval_round1\.json$''',
-  '''^15_demo/integration/reports/integration_round1_evaluation\.json$''',
-  '''^15_demo/integration/scripts/write_final_evaluation\.py$'''
-]
+description = "Reviewed development labels or synthetic test values"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^07_prompt\-engine/tests/test_prompt_engine\.py$''']
+regexes = ['''^PRIVATE_SYNTHETIC_BODY_7f62f$''']
 
 [[allowlists]]
-description = "Known non-secret contract hashes recorded as provenance for the candidate-only round."
-paths = [
-  '''^14_docs/contract-hardening/API_OPERATION_INVENTORY\.md$''',
-  '''^14_docs/contract-hardening/CONTRACT_PROMOTION_PROPOSAL_V0_2\.md$''',
-  '''^14_docs/contract-hardening/reports/CONTRACT_API_HARDENING_ROUND1_ACCEPTANCE\.md$''',
-  '''^14_docs/contract-hardening/reports/contract_api_hardening_round1_evaluation\.json$''',
-  '''^14_docs/contract-hardening/reports/contract_api_hardening_round1_closure_evaluation\.json$'''
-]
+description = "Reviewed development labels or synthetic test values"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^09_backend/tests/test_independent_education_review_service\.py$''']
+regexes = ['''^publish\-key\-1$''']
+
+[[allowlists]]
+description = "Reviewed development labels or synthetic test values"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^11_database/tests/test_systemd_auth\.py$''']
+regexes = ['''^psynova_migrator_0123456789abcde$''']

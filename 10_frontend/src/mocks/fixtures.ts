@@ -94,6 +94,8 @@ export const syntheticGeneration: GenerationResult = {
     model_id: 'MODEL_local_primary',
     model_version: 'mock-0.1.0',
     runtime_version: '0.1.0',
+    generation_status: 'EXECUTED',
+    candidate_source: 'CONTROLLED_SYNTHETIC',
   },
   review: { status: 'not_required', reviewer_id: null, reviewed_at: null },
   created_at: '2026-09-05T00:04:00Z',

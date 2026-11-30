@@ -280,7 +280,7 @@ export function mapResearchEducationSourceCard(value: unknown): ResearchEducatio
   const canonicalUrl = requiredText(source, 'canonical_url', 2048, message)
   const licenseUrl = requiredText(source, 'license_url', 2048, message)
   for (const candidateUrl of [canonicalUrl, licenseUrl]) {
-    let parsed: window.URL
+    let parsed: InstanceType<typeof window.URL>
     try { parsed = new window.URL(candidateUrl) } catch { throw new RealApiError('API_INVALID_RESPONSE', message) }
     if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
       throw new RealApiError('API_INVALID_RESPONSE', message)

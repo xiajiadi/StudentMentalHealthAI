@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global performance */
 import { computed, onMounted, ref, watch } from 'vue'
 import { CalendarDays, ClipboardList, History, Play } from '@lucide/vue'
 import AppButton from '@/components/app/AppButton.vue'

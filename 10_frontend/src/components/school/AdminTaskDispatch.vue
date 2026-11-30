@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/* global HTMLInputElement */
 import AppSelect from '@/components/app/AppSelect.vue'
 import AppSelectOption from '@/components/app/AppSelectOption.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'

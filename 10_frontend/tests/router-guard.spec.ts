@@ -16,24 +16,20 @@ describe('角色路由守卫', () => {
     expect(router.currentRoute.value.query.redirect).toBe('/student/home')
   })
 
-  it('开发预览可直接打开教师工作区，其他环境仍保留角色校验', async () => {
-    const teacherPreviewRoutes = [
-      ['/teacher/overview', 'teacher-overview'],
-      ['/teacher/classes', 'teacher-classes'],
-      ['/teacher/classes/24G1', 'teacher-class-detail'],
-      ['/teacher/tasks', 'teacher-tasks'],
-      ['/teacher/tasks/24G1/TASK1', 'teacher-task-detail'],
-      ['/teacher/analytics', 'teacher-analytics'],
-    ] as const
-
-    for (const [path, name] of teacherPreviewRoutes) {
-      await router.push(path)
-      if (import.meta.env.DEV) {
-        expect(router.currentRoute.value.name).toBe(name)
-      } else {
-        expect(router.currentRoute.value.name).toBe('login')
-        expect(router.currentRoute.value.query.redirect).toBe(path)
-      }
+  it.each([
+    ['/teacher/overview', 'teacher-overview'],
+    ['/teacher/classes', 'teacher-classes'],
+    ['/teacher/classes/24G1', 'teacher-class-detail'],
+    ['/teacher/tasks', 'teacher-tasks'],
+    ['/teacher/tasks/24G1/TASK1', 'teacher-task-detail'],
+    ['/teacher/analytics', 'teacher-analytics'],
+  ])('%s 在开发预览可直接打开，其他环境仍校验角色', async (path, name) => {
+    await router.push(path)
+    if (import.meta.env.DEV) {
+      expect(router.currentRoute.value.name).toBe(name)
+    } else {
+      expect(router.currentRoute.value.name).toBe('login')
+      expect(router.currentRoute.value.query.redirect).toBe(path)
     }
   })
 

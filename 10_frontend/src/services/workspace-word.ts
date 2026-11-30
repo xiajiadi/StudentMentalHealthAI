@@ -2,7 +2,7 @@
 import {
   AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, LevelFormat,
   Packer, Paragraph, Table, TableCell, TableLayoutType, TableRow, TextRun, VerticalAlignTable,
-  WidthType, type ILevelOptions, type IParagraphOptions, type IRunOptions, type ParagraphChild,
+  WidthType, type ILevelsOptions, type IParagraphOptions, type IRunOptions, type ParagraphChild,
 } from 'docx'
 import { marked, type Token, type Tokens } from 'marked'
 
@@ -97,7 +97,7 @@ function wordTable(table: Tokens.Table) {
   })
 }
 
-type Numbering = { reference: string; levels: ILevelOptions[] }[]
+type Numbering = { reference: string; levels: ILevelsOptions[] }[]
 type Block = Paragraph | Table
 
 function listBlocks(list: Tokens.List, numbering: Numbering, depth: number): Block[] {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+/* global HTMLButtonElement */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { EChartsOption } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import { Activity, ChartColumn, ChartNoAxesCombined, ListChecks, Search } from '@lucide/vue'
 import AppButton from '@/components/app/AppButton.vue'
 import AppCard from '@/components/app/AppCard.vue'
@@ -511,7 +512,7 @@ const taskAccessibleLabel = (task: (typeof rows.value)[number]) => {
 
     <div v-if="state === 'loading'" class="class-workspace-state" role="status" aria-live="polite" aria-busy="true">正在读取授权班级任务汇总…</div>
     <AppStatusCallout v-else-if="state === 'error'" class="class-workspace-error" tone="critical" title="班级进度暂不可用" :body="errorMessage">
-      <AppButton variant="secondary" size="sm" @click="refresh">重新读取</AppButton>
+      <AppButton variant="secondary" size="sm" @click="refresh()">重新读取</AppButton>
     </AppStatusCallout>
     <div v-else-if="classOptions.length === 0" class="class-workspace-state" role="status">当前账号没有可查看的授权班级任务汇总</div>
 

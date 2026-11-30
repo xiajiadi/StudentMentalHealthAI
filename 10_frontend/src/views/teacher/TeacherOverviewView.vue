@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { EChartsOption } from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import { Activity, CalendarDays, ChartColumn, ChartNoAxesCombined, ChartPie, ClipboardList, Grid3X3, UsersRound } from '@lucide/vue'
 import AppButton from '@/components/app/AppButton.vue'
 import AppCard from '@/components/app/AppCard.vue'
@@ -50,7 +50,7 @@ const demoState = ref<DashboardState>(isDevelopment ? 'loading' : 'ready')
 const demoError = ref('')
 const demoSeed = ref(0)
 let demoGeneration = 0
-let autoRefreshTimer: ReturnType<typeof window.setInterval> | undefined
+let autoRefreshTimer: number | undefined
 let autoRefreshPending = false
 
 const {
@@ -219,7 +219,8 @@ const classCompletionOption = computed<EChartsOption>(() => ({
     },
     formatter: (params) => {
       const point = Array.isArray(params) ? params[0] : params
-      const item = classStats.value.find((entry) => entry.label === String(point?.axisValue))
+      const label = point && 'axisValue' in point ? point.axisValue : point?.name
+      const item = classStats.value.find((entry) => entry.label === String(label))
       return item ? `${item.label}<br/>完成率：${formatPercent(item.rate)}<br/>已完成：${item.completed} / ${item.active} 人次` : ''
     },
   },

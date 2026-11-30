@@ -35,10 +35,10 @@ D3-1 的 Prompt 组装路径要求事实性建议携带本次请求允许的 `so
 
 ```powershell
 $env:PYTHONPATH = "$PWD\07_prompt-engine\src"
-& D:\Projects\StudentMentalHealthAI-structured-output-compat\09_backend\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider 07_prompt-engine\tests
-& D:\Projects\StudentMentalHealthAI-structured-output-compat\09_backend\.venv\Scripts\python.exe -m ruff check 07_prompt-engine\src 07_prompt-engine\tests
-& D:\Projects\StudentMentalHealthAI-structured-output-compat\09_backend\.venv\Scripts\python.exe -m pyright --project 07_prompt-engine\pyrightconfig.json
-& D:\Projects\StudentMentalHealthAI-structured-output-compat\09_backend\.venv\Scripts\python.exe -m compileall -q 07_prompt-engine\src
+& .\09_backend\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider 07_prompt-engine\tests
+& .\09_backend\.venv\Scripts\python.exe -m ruff check 07_prompt-engine\src 07_prompt-engine\tests
+& .\09_backend\.venv\Scripts\python.exe -m pyright --project 07_prompt-engine\pyrightconfig.json
+& .\09_backend\.venv\Scripts\python.exe -m compileall -q 07_prompt-engine\src
 ```
 
 项目 Root Gate 仍使用现有的：

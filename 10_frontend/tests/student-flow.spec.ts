@@ -432,7 +432,7 @@ describe('学生演示闭环页面', () => {
       assessment_id: 'ASSESSMENT_CREATED_001',
       status: 'created',
       response_summary: { items_answered: 0, duration_seconds: null },
-      timestamps: { started_at: null, completed_at: null },
+      timestamps: { started_at: assessment.timestamps.started_at, completed_at: null },
     }
     const inProgressAssessment: Assessment = { ...assessment, assessment_id: 'ASSESSMENT_PROGRESS_001', status: 'in_progress' }
     api.listAssessments.mockResolvedValue(envelope([createdAssessment, inProgressAssessment, assessment]))
