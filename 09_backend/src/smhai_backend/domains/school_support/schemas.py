@@ -245,3 +245,13 @@ class SupportPlanFeedbackDto(_SupportOutput):
 
 class SupportPlanEvidenceDto(SupportModel):
     feedback: SupportPlanFeedbackDto | None
+
+
+class SyntheticWho5ReviewDto(SupportModel):
+    method: Literal["WHO5_2024_EN_SYNTHETIC_REVIEW_V1"]
+    raw_score: StrictInt = Field(ge=0, le=25)
+    review_suggested: bool
+
+
+class SupportPlanMeasurementDto(SupportPlanEvidenceDto):
+    measurement: SyntheticWho5ReviewDto | None

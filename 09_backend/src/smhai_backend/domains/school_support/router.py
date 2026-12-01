@@ -29,6 +29,7 @@ from .schemas import (
     SupportCaseReceiptDto,
     SupportFeedbackQuestionRequest,
     SupportPlanEvidenceDto,
+    SupportPlanMeasurementDto,
     SupportStudentClassListDto,
     SupportStudentListDto,
     SupportTransitionRequest,
@@ -227,12 +228,18 @@ async def get_case(request: Request, case_ref: str, actor: CurrentActor):
 
 @router.get(
     "/cases/{case_ref}/plan-evidence",
-    response_model=ApiEnvelope[SupportPlanEvidenceDto],
+    response_model=ApiEnvelope[SupportPlanMeasurementDto | SupportPlanEvidenceDto],
     responses=_ERRORS,
     include_in_schema=False,
 )
-async def get_plan_evidence(request: Request, case_ref: str, actor: CurrentActor):
-    response = _response(request, await _service(request).plan_evidence(actor, case_ref))
+async def get_plan_evidence(
+    request: Request, case_ref: str, actor: CurrentActor, include_measurement: bool = False,
+):
+    await check_workspace_scope(request, actor)
+    evidence = await _service(request).plan_evidence(
+        actor, case_ref, include_measurement=include_measurement,
+    )
+    response = _response(request, evidence)
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

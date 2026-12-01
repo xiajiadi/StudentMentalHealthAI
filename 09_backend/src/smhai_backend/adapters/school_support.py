@@ -1179,8 +1179,11 @@ class SchoolSupportPersistenceAdapter:
                 uow, actor, case, role_id=role_id, role=role, now=now
             )
 
-    async def support_plan_evidence(self, actor: Any, case_ref: str) -> dict[str, Any]:
+    async def support_plan_evidence(
+        self, actor: Any, case_ref: str, *, include_measurement: bool = False,
+    ) -> dict[str, Any]:
         now = self._utc_now()
+        empty = {"feedback": None, **({"measurement": None} if include_measurement else {})}
         async with self._uow() as uow:
             account_id, role_id = await self._require_actor(
                 uow, actor, "psychological_specialist", now, lock=True
@@ -1195,11 +1198,14 @@ class SchoolSupportPersistenceAdapter:
                 if source is None and _LEGACY_FEEDBACK_QUESTION.match(content.source_text):
                     # Old records kept the link in editable text. With no
                     # verified source, avoid showing an unrelated publication.
-                    return {"feedback": None}
-            feedback = await self._reviews.assigned_published_feedback_for_support(
-                uow, actor, case, account_id, role_id, now, source=source
+                    return empty
+            result = await self._reviews.assigned_published_feedback_for_support(
+                uow, actor, case, account_id, role_id, now, source=source,
+                **({"include_measurement": True} if include_measurement else {}),
             )
-            return {"feedback": feedback}
+            if include_measurement:
+                return result if result is not None else empty
+            return {"feedback": result}
 
     async def support_transition_case(
         self,

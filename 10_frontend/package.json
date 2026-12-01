@@ -57,6 +57,9 @@
     "@hey-api/json-schema-ref-parser": {
       "js-yaml": "^4.3.2"
     },
+    "@hey-api/shared": {
+      "cross-spawn": "^7.1.0"
+    },
     "editorconfig": {
       "minimatch": "^11.0.1"
     },

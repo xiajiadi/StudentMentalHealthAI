@@ -18,6 +18,13 @@ from smhai_backend.adapters.school_professional_reviews import (
 from smhai_backend.core.errors import ErrorCode, error
 from smhai_backend.core.request_context import get_request_context
 from smhai_backend.domains.support.service import _FORBIDDEN_GENERATED_CLAIMS
+from smhai_backend.integrations.fixed_form import (
+    WHO5_CONFIG_VERSION,
+    WHO5_INSTRUMENT_ID,
+    WHO5_ITEM_BANK_VERSION,
+    WHO5_OPTIONS,
+    WHO5_VERSION,
+)
 
 _SCHEMA = "school_feedback_content.v1"
 _RESOURCE = "school_feedback"
@@ -671,6 +678,7 @@ class SchoolFeedbackPersistenceAdapter(SchoolProfessionalReviewPersistenceAdapte
     async def assigned_published_feedback_for_support(
         self, uow, actor, support_case, account_id, role_id, now,
         *, source: tuple[str, int] | None = None,
+        include_measurement: bool = False,
     ):
         """Resolve the linked revision or the latest feedback for a general support request."""
         m = self._db_models
@@ -728,7 +736,61 @@ class SchoolFeedbackPersistenceAdapter(SchoolProfessionalReviewPersistenceAdapte
             actor_account_id=account_id,
             safe_metadata={"source": "school_feedback", "state": "PUBLISHED", "count": 1},
         )
-        return {key: result[key] for key in ("title", "body", "published_at", "content_revision")}
+        evidence = {
+            key: result[key] for key in ("title", "body", "published_at", "content_revision")
+        }
+        if not include_measurement:
+            return evidence
+        # A student-initiated clarification binds the case to the exact feedback revision.
+        measurement = (
+            await self._synthetic_who5_review(uow, actor, assessment)
+            if source is not None else None
+        )
+        return {"feedback": evidence, "measurement": measurement}
+
+    async def _synthetic_who5_review(self, uow, actor, assessment):
+        from database_layer.provenance import is_public_demo_school_ref
+
+        if not is_public_demo_school_ref(actor.school_ref):
+            return None
+        binding = (
+            assessment.instrument_id,
+            assessment.instrument_version,
+            assessment.item_bank_version,
+            assessment.config_version,
+            assessment.cat_binding_mode,
+        )
+        if binding != (
+            WHO5_INSTRUMENT_ID,
+            WHO5_VERSION,
+            WHO5_ITEM_BANK_VERSION,
+            WHO5_CONFIG_VERSION,
+            "SAVED_VERSION",
+        ):
+            return None
+
+        model = self._db_models.AssessmentResponse
+        rows = (await uow.session.scalars(
+            self._select(model)
+            .where(model.assessment_session_id == assessment.id)
+            .order_by(model.sequence_no)
+            .limit(6)
+        )).all()
+        if [row.item_ref for row in rows] != [f"ITEM_WHO5_2024_{n}" for n in range(1, 6)]:
+            return None
+        raw_score = 0
+        for row in rows:
+            payload = self._decrypt_response(row)
+            answer = payload.get("value", payload.get("answer")) if payload else None
+            if answer not in WHO5_OPTIONS:
+                return None
+            raw_score += 5 - WHO5_OPTIONS.index(answer)
+        # WHO/UCN/MSD/MHE/2024.1, p. 2. This projection is for synthetic review only.
+        return {
+            "method": "WHO5_2024_EN_SYNTHETIC_REVIEW_V1",
+            "raw_score": raw_score,
+            "review_suggested": raw_score < 13,
+        }
 
     async def school_feedback_list_student(self, actor, *, offset=0, limit=50, task_ref=None):
         from sqlalchemy import func

@@ -173,15 +173,31 @@ export const schoolSupport = {
   async detail(caseRef: string) {
     return detail(await read(`/cases/${reference(caseRef, casePattern)}`), caseRef)
   },
-  async planEvidence(caseRef: string) {
-    const data = record(await read(`/cases/${reference(caseRef, casePattern)}/plan-evidence`), ['feedback'])
+  async planEvidence(caseRef: string, expectedScope: string) {
+    const response = await read(
+      `/cases/${reference(caseRef, casePattern)}/plan-evidence`,
+      { include_measurement: 'true' },
+      expectedScope,
+    )
+    const hasMeasurement = Boolean(response && typeof response === 'object' && Object.hasOwn(response, 'measurement'))
+    const data = record(response, hasMeasurement ? ['feedback', 'measurement'] : ['feedback'])
     if (data.feedback === null) return null
     const feedback = record(data.feedback, ['title', 'body', 'published_at', 'content_revision'])
+    let measurement = null
+    if (hasMeasurement && data.measurement !== null) {
+      const item = record(data.measurement, ['method', 'raw_score', 'review_suggested'])
+      const score = item.raw_score
+      if (item.method !== 'WHO5_2024_EN_SYNTHETIC_REVIEW_V1' ||
+        typeof score !== 'number' || !Number.isInteger(score) || score < 0 || score > 25 ||
+        item.review_suggested !== (score < 13)) throw invalid()
+      measurement = { rawScore: score, reviewSuggested: item.review_suggested }
+    }
     return {
       title: text(feedback.title, 120),
       body: text(feedback.body, 2000),
       publishedAt: date(feedback.published_at),
       revision: version(feedback.content_revision),
+      measurement,
     }
   },
   async assignees(caseRef: string) {

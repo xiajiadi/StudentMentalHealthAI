@@ -197,9 +197,10 @@ async def test_feedback_event_uses_real_audit_repository_metadata_allowlist():
 @pytest.mark.parametrize(
     "scenario", ["general", "linked", "different_subject", "unavailable", "revision_changed"]
 )
+@pytest.mark.parametrize("include_measurement", [False, True])
 @pytest.mark.asyncio
 async def test_support_evidence_binds_current_subject_and_only_audits_metadata(
-    scenario, monkeypatch
+    scenario, include_measurement, monkeypatch
 ):
     from database_layer import enums, models
     from database_layer.repositories import AuditRepository
@@ -221,6 +222,10 @@ async def test_support_evidence_binds_current_subject_and_only_audits_metadata(
     adapter._case_for_feedback = AsyncMock(return_value=case)
     adapter._scope = AsyncMock(return_value=(case, assessment))
     adapter._feedback = AsyncMock(return_value=row)
+    score = {
+        "method": "WHO5_2024_EN_SYNTHETIC_REVIEW_V1", "raw_score": 12, "review_suggested": True,
+    }
+    adapter._synthetic_who5_review = AsyncMock(return_value=score)
     source = (row.feedback_ref, row.content_revision) if scenario != "general" else None
     if scenario == "revision_changed":
         row.content_revision += 1
@@ -237,31 +242,41 @@ async def test_support_evidence_binds_current_subject_and_only_audits_metadata(
     if scenario == "different_subject":
         with pytest.raises(BackendError) as raised:
             await adapter.assigned_published_feedback_for_support(
-                uow, actor, support_case, 8, 9, row.created_at, source=source
+                uow, actor, support_case, 8, 9, row.created_at, source=source,
+                include_measurement=include_measurement,
             )
         assert raised.value.code is ErrorCode.RESOURCE_NOT_FOUND
         adapter.protection.decrypt_json.assert_not_called()
         session.add.assert_not_called()
     else:
         result = await adapter.assigned_published_feedback_for_support(
-            uow, actor, support_case, 8, 9, row.created_at, source=source
+            uow, actor, support_case, 8, 9, row.created_at, source=source,
+            include_measurement=include_measurement,
         )
         if scenario in {"unavailable", "revision_changed"}:
             assert result is None
             adapter.protection.decrypt_json.assert_not_called()
             session.add.assert_not_called()
         else:
-            assert result == {
+            feedback = {
                 "title": "合成反馈",
                 "body": "合成工程样例，不含测量结论。",
                 "published_at": row.published_at,
                 "content_revision": 1,
             }
+            if include_measurement:
+                assert result == {"feedback": feedback, "measurement": score if source else None}
+            else:
+                assert result == feedback
             audit = session.add.call_args.args[0]
             assert audit.action == "school_feedback.support_plan_read"
             assert audit.safe_metadata == {
                 "source": "school_feedback", "state": "PUBLISHED", "count": 1
             }
+    if include_measurement and scenario == "linked":
+        adapter._synthetic_who5_review.assert_awaited_once_with(uow, actor, assessment)
+    else:
+        adapter._synthetic_who5_review.assert_not_called()
     if scenario == "unavailable":
         adapter._scope.assert_not_called()
     else:
@@ -328,6 +343,62 @@ async def test_support_plan_reads_only_the_persisted_link_for_the_current_owner(
     else:
         assert result == {"feedback": {"title": "合成反馈"}}
         lookup.assert_awaited_once_with(uow, actor, case, 8, role_id, now, source=source)
+
+
+@pytest.mark.parametrize(
+    ("demo_school", "matching_version", "scores", "expected"),
+    [
+        (True, True, [0, 1, 2, 4, 5], 12),
+        (True, True, [1, 1, 2, 4, 5], 13),
+        (True, True, [5, 5, 5, 5, 5], 25),
+        (True, True, [0, 1, 2, 4], None),
+        (True, False, [0, 1, 2, 4, 5], None),
+        (False, True, [0, 1, 2, 4, 5], None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_who5_support_review_uses_only_exact_synthetic_fixed_form(
+    demo_school, matching_version, scores, expected,
+):
+    from sqlalchemy import select
+
+    from smhai_backend.integrations import fixed_form
+
+    models = pytest.importorskip("database_layer.models")
+    adapter, _, _, _ = fixture_adapter()
+    adapter._db_models = models
+    adapter._select = select
+    rows = [
+        SimpleNamespace(
+            item_ref=f"ITEM_WHO5_2024_{index}", value=fixed_form.WHO5_OPTIONS[5 - score],
+        )
+        for index, score in enumerate(scores, 1)
+    ]
+    select_rows = AsyncMock(return_value=SimpleNamespace(all=lambda: rows))
+    decrypt = Mock(side_effect=lambda row: {"value": row.value})
+    adapter._decrypt_response = decrypt
+    uow = SimpleNamespace(session=SimpleNamespace(scalars=select_rows))
+    assessment = SimpleNamespace(
+        id=7, instrument_id=fixed_form.WHO5_INSTRUMENT_ID,
+        instrument_version=fixed_form.WHO5_VERSION if matching_version else "other-version",
+        item_bank_version=fixed_form.WHO5_ITEM_BANK_VERSION,
+        config_version=fixed_form.WHO5_CONFIG_VERSION, cat_binding_mode="SAVED_VERSION",
+    )
+    actor = SimpleNamespace(school_ref="PUBLICDEMO_" + "a" * 64 if demo_school else "school-other")
+    result = await adapter._synthetic_who5_review(uow, actor, assessment)
+
+    if expected is None:
+        assert result is None
+        decrypt.assert_not_called()
+        if not demo_school or not matching_version:
+            select_rows.assert_not_awaited()
+    else:
+        assert result == {
+            "method": "WHO5_2024_EN_SYNTHETIC_REVIEW_V1",
+            "raw_score": expected,
+            "review_suggested": expected < 13,
+        }
+        assert decrypt.call_count == 5
 
 
 @pytest.mark.parametrize(

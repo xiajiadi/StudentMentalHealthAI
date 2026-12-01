@@ -63,6 +63,7 @@ const evidenceLoading = ref(false)
 const evidenceError = ref('')
 const includeEvidence = ref(false)
 const feedbackText = computed(() => planEvidence.value && readSchoolFeedbackContent(planEvidence.value.body))
+const measurementSource = 'https://www.who.int/publications/m/item/WHO-UCN-MSD-MHE-2024.01'
 const planTopic = ref('')
 const planArticle = computed(() => studentEducationArticles.find((article) => article.id === planTopic.value))
 const planResources = [
@@ -201,7 +202,7 @@ async function loadPlanEvidence() {
   includeEvidence.value = false
   planEvidence.value = undefined
   try {
-    const result = await schoolSupport.planEvidence(item.caseRef)
+    const result = await schoolSupport.planEvidence(item.caseRef, supportScope)
     if (live && request === detailRequest) planEvidence.value = result
   } catch (cause) {
     if (live && request === detailRequest) {
@@ -219,11 +220,12 @@ function draftSupportPlan() {
   const source = item.source === 'STUDENT_REQUEST' ? '学生主动求助' : '教师转介'
   const facts = `已核对事实\n${source} · ${supportCategories[item.category]} · ${supportCaseStates[item.status]}。记录更新于 ${dateFormatter.format(new Date(item.updatedAt))}`
   const reviewed = includeEvidence.value ? planEvidence.value : null
+  const measurement = reviewed?.measurement
   const evidence = reviewed
     ? `已核对的测评反馈\n《${reviewed.title}》第 ${reviewed.revision} 版，发布于 ${dateFormatter.format(new Date(reviewed.publishedAt))}\n请结合反馈和学生当前情况，由心理教师确认哪些建议适用于本次请求`
     : ''
   const evidenceGap = reviewed
-    ? '本次草案尚未核对获批风险规则'
+    ? '本次草案尚未核对适用于真实学生的获批风险规则'
     : '当前草案未引用授权的测评反馈。若需结合测评，请先核对获授权的正式复核记录'
   const unknowns = [
     '待向学生核实',
@@ -231,9 +233,12 @@ function draftSupportPlan() {
     evidenceGap,
   ].join('\n')
   const decisions = '待心理教师确认\n记录学生同意的支持事项、负责人、下一次联系时间和复核方式'
+  const replay = measurement
+    ? `合成 WHO-5 复核依据\n${measurement.reviewSuggested ? '分数低于文献建议的进一步复核分界' : '分数未落入文献建议的进一步复核范围'}。本次只用于合成演练，由心理教师结合资料复核\n${measurementSource}`
+    : ''
   const article = planArticle.value
   const references = article ? `可供沟通参考的通用科普\n${article.title}\n${article.source}\n${article.url}` : ''
-  plan.value = [facts, evidence, unknowns, decisions, references].filter(Boolean).join('\n\n')
+  plan.value = [facts, evidence, replay, unknowns, decisions, references].filter(Boolean).join('\n\n')
 }
 
 type Operation = (key: string) => Promise<unknown>
@@ -393,6 +398,13 @@ onScopeDispose(() => { live = false })
                   <template v-if="feedbackText.nextSteps">
                     <h4>老师建议的下一步</h4>
                     <p class="school-support__body">{{ feedbackText.nextSteps }}</p>
+                  </template>
+                  <template v-if="planEvidence.measurement">
+                    <h4>WHO-5 合成复核依据</h4>
+                    <p>原始合成得分 {{ planEvidence.measurement.rawScore }} / 25</p>
+                    <p>{{ planEvidence.measurement.reviewSuggested ? '低于文献建议的进一步复核分界' : '未落入文献建议的进一步复核范围' }}</p>
+                    <p>仅供合成演练。由心理教师核对背景、适用性和下一步</p>
+                    <a :href="measurementSource" target="_blank" rel="noopener noreferrer">世界卫生组织｜WHO-5 计分说明</a>
                   </template>
                   <label class="school-support__actions"><input v-model="includeEvidence" type="checkbox" :disabled="locked || Boolean(plan.trim())"> 将这份反馈列为计划依据</label>
                 </section>

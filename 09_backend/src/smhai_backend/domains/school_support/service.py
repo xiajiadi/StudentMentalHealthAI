@@ -26,6 +26,7 @@ from .schemas import (
     SupportCaseSummaryDto,
     SupportFeedbackQuestionRequest,
     SupportPlanEvidenceDto,
+    SupportPlanMeasurementDto,
     SupportStudentClassListDto,
     SupportStudentDto,
     SupportStudentListDto,
@@ -304,10 +305,18 @@ class SchoolSupportService:
         row = await self._port().support_get_case(actor, case_ref)
         return self._project(SupportCaseDetailDto, row)
 
-    async def plan_evidence(self, actor: Actor, case_ref: str):
+    async def plan_evidence(
+        self, actor: Actor, case_ref: str, *, include_measurement: bool = False
+    ):
         self._require_school_actor(actor, BackendRole.PSYCHOLOGICAL_SPECIALIST)
-        result = await self._port().support_plan_evidence(actor, case_ref)
-        return self._project(SupportPlanEvidenceDto, result)
+        if include_measurement:
+            result = await self._port().support_plan_evidence(
+                actor, case_ref, include_measurement=True
+            )
+            return self._project(SupportPlanMeasurementDto, result)
+        return self._project(
+            SupportPlanEvidenceDto, await self._port().support_plan_evidence(actor, case_ref)
+        )
 
     async def transition_case(
         self,
